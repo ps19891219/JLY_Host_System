@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Local deny-by-default fixture only. Not a production Rules baseline.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

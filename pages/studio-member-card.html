@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>凱崴私團會員卡</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#202838;font:16px system-ui,-apple-system,sans-serif}.wrap{max-width:560px;margin:auto;padding:18px 14px 42px}.rainbow{border-radius:22px;padding:24px;color:#fff;background:linear-gradient(135deg,#ef476f,#f7b32b,#45b69c,#4361ee,#9b5de5);box-shadow:0 14px 32px #4361ee33}.balance{font-size:34px;font-weight:800}.panel{background:#fff;border-radius:18px;padding:16px;margin-top:14px;box-shadow:0 3px 14px #26344a0d}.muted{color:#697386}.hidden{display:none!important}input,textarea,button{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin-top:9px;border:1px solid #d4dae4;border-radius:11px}button{background:#273b5a;color:#fff;cursor:pointer}button.gray{background:#fff;color:#273b5a}.line{background:#06c755;border-color:#06c755}.transaction{padding:10px 0;border-top:1px solid #edf0f5;display:flex;justify-content:space-between;gap:12px}.transaction:first-child{border-top:0}.positive{color:#137b51}.negative{color:#ad3544}.artwork-note{font-size:12px;opacity:.9}
+  </style>
+</head>
+<body>
+<main class="wrap">
+  <section class="rainbow" data-artwork-status="official-asset-pending">
+    <small>凱崴私團｜終身儲值會員卡</small><h1 id="memberName">會員卡</h1>
+    <div class="balance" id="balance">身分確認中</div><p>適用劇本遊玩享 9 折</p>
+    <div class="artwork-note">正式彩虹卡面素材待置入</div>
+  </section>
+  <p class="muted" id="state">正在確認 LINE 登入及會員卡狀態…</p>
+  <button id="loginButton" class="line hidden">使用 LINE 登入</button>
+  <section class="panel hidden" id="claimPanel">
+    <h2>認領會員卡</h2><p>請輸入店家提供的永久會員編號。輸入正確編號仍須由店家核准。</p>
+    <input id="memberNumber" autocomplete="off" maxlength="15" placeholder="例如 KW-8F42P7">
+    <button id="claimButton">提出認領申請</button><button class="gray" id="rebindButton">更換 LINE 帳號？提出換綁申請</button><button class="gray" id="showApplicationButton">沒有會員編號？申請新增會員</button>
+  </section>
+  <section class="panel hidden" id="applicationPanel">
+    <h2>申請新增會員資料</h2><p class="muted">只建立待審核申請，不會自動建立 Person、會員卡或儲值金。</p>
+    <input id="applicantName" maxlength="80" placeholder="姓名（必填）"><input id="applicantContact" maxlength="120" placeholder="店家可核對的聯絡資料">
+    <textarea id="applicantNote" maxlength="500" placeholder="補充說明"></textarea><button id="applicationButton">送出申請</button><button class="gray" id="backToClaimButton">返回會員編號認領</button>
+  </section>
+  <section class="panel hidden" id="cardPanel">
+    <p>永久會員編號：<strong id="number"></strong></p><p>開始使用：<span id="activation"></span></p><p>付款狀態：<span id="payment"></span></p>
+    <button id="debitButton">我要扣款</button><button id="historyButton" class="gray">查看完整明細</button><p class="muted">送出只建立待審核申請，不會立即扣除餘額。</p>
+  </section>
+  <section class="panel hidden" id="historyPanel"><h2 id="historyTitle">近期交易</h2><div id="transactions"></div><button id="loadMoreButton" class="gray hidden">載入更多</button></section>
+</main>
+<script src="../js/line.js"></script>
+<script>
+(function(){
+  const byId=id=>document.getElementById(id),state=byId('state'),balance=byId('balance'),claimPanel=byId('claimPanel'),applicationPanel=byId('applicationPanel'),cardPanel=byId('cardPanel'),historyPanel=byId('historyPanel');
+  const op=prefix=>prefix+'-'+Date.now()+'-'+crypto.getRandomValues(new Uint32Array(1))[0].toString(36),show=(element,value=true)=>element.classList.toggle('hidden',!value);
+  async function api(method,body,suffix=''){const response=await fetch('/api/stored-value-member'+suffix,{method,headers:{Accept:'application/json','Content-Type':'application/json'},cache:'no-store',body:body?JSON.stringify(body):undefined}),data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'member_card_failed');error.status=response.status;throw error}return data}
+  function renderTransactions(items){const target=byId('transactions');target.replaceChildren();if(!items.length){target.textContent='目前沒有交易紀錄。';return}items.forEach(item=>{const row=document.createElement('div'),label=document.createElement('span'),amount=document.createElement('strong');row.className='transaction';label.textContent=(item.type||'交易')+'｜'+new Date(item.createdAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'});const credit=['initial_credit','legacy_opening_balance','topup_credit','purchase_reversal_credit'].includes(item.type);amount.className=credit?'positive':'negative';amount.textContent=(credit?'+':'-')+'NT$ '+Number(item.amount||0).toLocaleString('zh-TW');row.append(label,amount);target.append(row)})}
+  async function load(){try{const data=await api('GET');show(byId('loginButton'),false);if(data.state==='unbound'||data.state==='pending'){show(claimPanel,data.state==='unbound');show(applicationPanel,false);show(cardPanel,false);show(historyPanel,false);state.textContent=data.state==='pending'?'認領申請等待店家確認。':'請輸入店家提供的會員編號。';balance.textContent='尚未綁定';return}const card=data.card||{};show(claimPanel,false);show(applicationPanel,false);show(cardPanel,true);show(historyPanel,true);byId('memberName').textContent=card.holderName||'會員卡';balance.textContent='NT$ '+Number(card.balance||0).toLocaleString('zh-TW');byId('number').textContent=card.memberNumber||'';byId('activation').textContent=card.activationScheduledAt?new Date(card.activationScheduledAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'尚未設定';byId('payment').textContent=card.paymentStatus==='payment_confirmed'?'已確認收款':'尚未確認收款';state.textContent=card.effective?'會員卡已開通':'會員卡尚未生效';byId('debitButton').disabled=!card.effective;byId('debitButton').onclick=async()=>{const note=prompt('請簡述本次消費項目');if(note===null)return;await api('POST',{action:'request_debit',cardId:card.cardId,note,operationId:op('debit')});alert('已送出，等待店家確認；目前餘額尚未扣除。')};renderTransactions(Array.isArray(card.recentTransactions)?card.recentTransactions:[])}catch(error){if(error.status===401){state.textContent='請先使用 LINE 登入。';show(byId('loginButton'),true);return}state.textContent=error.message==='stored_value_disabled'?'會員卡功能目前尚未啟用。':'目前無法載入會員卡：'+error.message}}
+  byId('loginButton').onclick=()=>window.JLYLineLogin.start({returnPath:'/pages/studio-member-card.html',returnUrl:location.href,purpose:'stored_value_member_card'});
+  byId('claimButton').onclick=async()=>{try{await api('POST',{action:'claim',memberNumber:byId('memberNumber').value,operationId:op('claim')});state.textContent='認領申請已送出，等待店家確認。';show(claimPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};
+  byId('rebindButton').onclick=async()=>{try{await api('POST',{action:'rebind',memberNumber:byId('memberNumber').value,operationId:op('rebind')});state.textContent='換綁申請已送出；舊 LINE 綁定在店家核准前仍有效。';show(claimPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};
+  byId('showApplicationButton').onclick=()=>{show(claimPanel,false);show(applicationPanel,true)};byId('backToClaimButton').onclick=()=>{show(applicationPanel,false);show(claimPanel,true)};
+  let historyCursor=null,fullHistory=[];
+  async function loadHistory(reset=true){if(reset){historyCursor=null;fullHistory=[]}const params=new URLSearchParams({type:'transactions',limit:'20'});if(historyCursor){params.set('after',historyCursor.after);params.set('afterId',historyCursor.afterId)}const data=await api('GET',null,'?'+params.toString());fullHistory=fullHistory.concat(data.items||[]);historyCursor=data.next||null;byId('historyTitle').textContent='完整交易明細';renderTransactions(fullHistory);show(byId('loadMoreButton'),Boolean(historyCursor))}
+  byId('historyButton').onclick=()=>loadHistory(true).catch(error=>state.textContent='無法讀取明細：'+error.message);byId('loadMoreButton').onclick=()=>loadHistory(false).catch(error=>state.textContent='無法讀取明細：'+error.message);
+  byId('applicationButton').onclick=async()=>{try{await api('POST',{action:'member_application',name:byId('applicantName').value,contact:byId('applicantContact').value,note:byId('applicantNote').value,operationId:op('application')});state.textContent='新增會員申請已送出，等待店家核對。';show(applicationPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};load();
+})();
+</script></body></html>
