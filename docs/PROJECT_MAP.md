@@ -1,5 +1,15 @@
 # JLY Host System｜Project Map
 
+## 2026/12/10 凱崴私團終身儲值會員卡 V1（本地可驗收）
+- 固定歸屬 `studioId=kaiwei-private`；`services/stored-value/` 使用新台幣整數元，新增 Person 終身卡唯一鍵、系統永久會員編號索引、Firestore Transaction adapter、首次入帳／舊卡期初餘額／續儲／扣款／購買沖正／續儲退款及 Operation ID 冪等控制。
+- Card、Admin、Transaction、Daily Prepared View 與正式 Ledger 在同一交易 write-through。會員認領、找不到編號的新會員申請與扣款申請建立既有 `pendingActions` 及 `pendingActionStudioViews`；申請本身不建立正式 Person、卡片、儲值金或扣除餘額。
+- 店家核准認領時原子更新 LINE Binding、卡片、Card View、Admin View、申請、Pending Action 及 Audit；店家核准會員扣款時與直接扣款共用 `executeStoredValueDebitInTransaction()`，不建立第二套帳本。啟用時間異動另存 append-only Audit，不需 Cron 掃描。
+- `stored_value.*` 權限由正式 `studioMemberships` 精準文件驗證；Owner／Manager 取得完整細項權限，一般 Staff 只取得明確授權。功能旗標 `STORED_VALUE_ENABLED`、`STORED_VALUE_MUTATIONS_ENABLED` 預設關閉。
+- 本地 Emulator 固定使用 `demo-jly-stored-value`，測試 Rules fixture 為 deny-by-default 且不連入正式 `firebase.json`。2026/12/12 已從 Firebase Console 唯讀核對 Production Rules：目前正式版本為全域 `allow read, write: if true`，不具帳務資料保護能力，屬正式啟用前阻擋；本輪沒有修改或發布 Rules。
+- `api/stored-value-member.js`、`api/stored-value-admin.js` 與 `api/stored-value-admin-action.js` 已接既有簽章 LINE Session；會員入口只讀個人 Prepared View，管理名單採 25 筆分頁、待辦讀 Studio View、每日對帳精準讀日期 View。所有管理與金額命令重新驗證正式 Studio Membership。
+- `pages/studio-member-card.html` 是共用 LINE 會員入口；`pages/studio-stored-value.html` 從既有凱崴私團後台進入，涵蓋開卡、收款入帳、續儲、舊卡補登、認領／扣款審核、直接扣款、退款／沖正、啟用時間與每日對帳。正式彩虹原圖尚未在 Repository，頁面明確保留素材介面，不以示意圖冒充。
+- 本地會員卡單元測試 19/19、Firestore Emulator 專項 12/12；完整 Repository 為 765 通過、7 項既有失敗，失敗仍是 MyCar／Work Schedule 舊契約。LINE 換綁採新 LINE 提出申請、店家原子核准並使舊綁定失效，另有 Audit；認領／換綁嘗試以 LINE identity 精準文件限流。尚待：依既有正式功能建立 deny-by-default Production Rules、Rules Emulator 完整權限驗收、真實 LINE WebView／Safari 驗收及營業規則確認。未寫入 Production、未部署。
+
 ## 2026/10/25 Work Schedule 無人班表、角色需求與缺額提示（本地施工）
 - 沿用 `workScheduleWorks.roles[]` 作為 Work／劇本的長期角色設定；Script Master 頁仍是接軌入口，沒有可沿用的正式人力欄位，本輪不建立第二套 Script Master。角色預設使用 `requiredStaffCount`，舊角色的 `requiredCount` 只作相容讀取。
 - `workShifts.requiredStaffCount` 是單場需求快照，可為 0 或 null；null 顯示「尚未設定需求」。實際缺額依 Prepared View row 的 assigned Person IDs 計算。

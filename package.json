@@ -9,10 +9,18 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test tests/**/*.test.js",
+    "test:stored-value": "npm run test:stored-value:unit",
+    "test:stored-value:unit": "node --test tests/stored-value/access.test.js tests/stored-value/api-contract.test.js tests/stored-value/feature-flags.test.js tests/stored-value/model.test.js tests/stored-value/pages-contract.test.js",
+    "test:stored-value:emulator:cases": "node --test tests/stored-value/commands-emulator.js tests/stored-value/rules-emulator.js",
+    "test:stored-value:emulator": "firebase emulators:exec --config firebase.stored-value-emulator.json --project demo-jly-stored-value --only firestore \"FIRESTORE_EMULATOR_HOST=127.0.0.1:8180 GCLOUD_PROJECT=demo-jly-stored-value npm run test:stored-value:unit && FIRESTORE_EMULATOR_HOST=127.0.0.1:8180 GCLOUD_PROJECT=demo-jly-stored-value npm run test:stored-value:emulator:cases\"",
     "line:rich-menu": "node scripts/setup-line-rich-menu.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase-tools": "^15.37.0"
+  }
 }
