@@ -1,4 +1,18 @@
 "use strict";
-const M=require("./model");
-function record({operationId,type,amount,card,actorPersonId,now,originalPrice=null,workId=null,reversesTransactionId=null}){if(typeof operationId!=="string"||!/^[A-Za-z0-9_-]{8,100}$/.test(operationId))M.fail("stored_value_operation_invalid");if(!card||card.studioId!==M.STUDIO_ID||!card.cardId||!card.personId)M.fail("stored_value_card_invalid");M.money(amount,{positive:true});const before=M.money(card.balance);return{id:operationId,operationId,studioId:M.STUDIO_ID,cardId:card.cardId,personId:card.personId,type,amount,balanceBefore:before,balanceAfter:M.computeBalance(before,type,amount),actorPersonId:String(actorPersonId||""),originalPrice:originalPrice===null?null:M.money(originalPrice,{positive:true}),workId:workId||null,reversesTransactionId:reversesTransactionId||null,createdAt:M.isoDate(now)};}
-module.exports={record};
+
+const M = require("./model");
+
+function record({ studioId, operationId, type, amount, card, actorPersonId, now, originalPrice = null, workId = null, reversesTransactionId = null }) {
+  const scope = M.studioId(studioId), rawOperationId = M.validateOperationId(operationId);
+  if (!card || card.studioId !== scope || !card.cardId || !card.personId) M.fail("stored_value_card_invalid");
+  M.money(amount, { positive: true });
+  const before = M.money(card.balance);
+  return {
+    id: M.transactionKey(scope, rawOperationId), operationId: rawOperationId, studioId: scope, cardId: card.cardId,
+    personId: card.personId, type, amount, balanceBefore: before, balanceAfter: M.computeBalance(before, type, amount),
+    actorPersonId: String(actorPersonId || ""), originalPrice: originalPrice === null ? null : M.money(originalPrice, { positive: true }),
+    workId: workId || null, reversesTransactionId: reversesTransactionId || null, createdAt: M.isoDate(now)
+  };
+}
+
+module.exports = { record };

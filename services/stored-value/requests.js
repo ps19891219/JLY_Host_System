@@ -1,15 +1,122 @@
 "use strict";
-const M=require("./model");
-const txt=v=>String(v==null?"":v).trim();
-const path=(collection,id)=>`${collection}/${id}`;
-function pendingView(view,row){const base=view||{schemaVersion:1,viewType:"pending_action_studio",studioId:M.STUDIO_ID,actions:[]},actions=(Array.isArray(base.actions)?base.actions:[]).filter(x=>x.id!==row.id);actions.push({id:row.id,type:row.type,responsiblePersonId:null,responsibleStudioId:M.STUDIO_ID,status:"pending",source:row.source,target:row.target,createdAt:row.createdAt});return{...base,actions,count:actions.length,builtAt:row.createdAt};}
-function requestId(kind,lineUserId,operationId){const operation=txt(operationId);if(!/^[A-Za-z0-9_-]{8,100}$/.test(operation))M.fail("stored_value_operation_invalid");return `${kind}_${Buffer.from(`${lineUserId}:${operation}`).toString("base64url").slice(0,80)}`;}
-async function createClaimRequest(db,{lineUserId,memberNumber,operationId,now,displayName=""}){
- const line=txt(lineUserId),number=M.memberNumber(memberNumber);M.isoDate(now);if(!line)M.fail("stored_value_line_identity_required");
- const id=requestId("claim",line,operationId);
- return db.transact(async tx=>{const bindingPath=path("storedValueLineBindings",M.lineKey(line));const [old,index,binding]=await Promise.all([tx.get(path("storedValueClaimRequests",id)),tx.get(path("storedValueMemberNumbers",number)),tx.get(bindingPath)]);if(old)return{id,status:old.status,idempotent:true};if(binding&&["pending","active"].includes(binding.status))M.fail("stored_value_claim_already_pending_or_bound");if(!index)M.fail("stored_value_member_number_not_claimable");const [card,pending]=await Promise.all([tx.get(path("storedValueCards",index.cardId)),tx.get(path("pendingActionStudioViews",M.STUDIO_ID))]);if(!card||card.studioId!==M.STUDIO_ID||card.claimStatus!=="unclaimed")M.fail("stored_value_member_number_not_claimable");const row={id,studioId:M.STUDIO_ID,cardId:card.cardId,memberNumber:number,lineUserId:line,displayName:txt(displayName),status:"pending",createdAt:now},action={id,type:"stored_value_claim_review",responsibleStudioId:M.STUDIO_ID,status:"pending",source:{type:"storedValueClaimRequests",id},target:{type:"storedValueCards",id:card.cardId},createdAt:now};tx.create(path("storedValueClaimRequests",id),row);tx.set(bindingPath,{studioId:M.STUDIO_ID,lineKey:M.lineKey(line),lineUserId:line,cardId:card.cardId,status:"pending",requestId:id,createdAt:now});tx.create(path("pendingActions",id),action);tx.set(path("pendingActionStudioViews",M.STUDIO_ID),pendingView(pending,action));return{id,status:"pending",idempotent:false};});
+
+const crypto = require("node:crypto");
+const M = require("./model");
+const Commands = require("./commands");
+
+const txt = value => String(value == null ? "" : value).trim();
+const path = (collection, id) => `${collection}/${id}`;
+
+function pendingView(view, row, studioId) {
+  const scope = M.studioId(studioId);
+  const base = view || { schemaVersion: 1, viewType: "pending_action_studio", studioId: scope, actions: [] };
+  if (base.studioId !== scope) M.fail("stored_value_scope_invalid");
+  const actions = (Array.isArray(base.actions) ? base.actions : []).filter(item => item.id !== row.id);
+  actions.push({ id: row.id, type: row.type, responsiblePersonId: null, responsibleStudioId: scope, status: "pending", source: row.source, target: row.target, createdAt: row.createdAt });
+  return { ...base, actions, count: actions.length, builtAt: row.createdAt };
 }
-async function createDebitRequest(db,{cardId,lineUserId,operationId,now,note=""}){const line=txt(lineUserId);M.isoDate(now);if(!line)M.fail("stored_value_line_identity_required");const id=requestId("debit",line,operationId);return db.transact(async tx=>{const [old,card,pending]=await Promise.all([tx.get(path("storedValueDebitRequests",id)),tx.get(path("storedValueCards",cardId)),tx.get(path("pendingActionStudioViews",M.STUDIO_ID))]);if(old)return{id,status:old.status,idempotent:true};if(!card||card.studioId!==M.STUDIO_ID||card.claimedLineUserId!==line)M.fail("stored_value_card_access_denied");if(!M.isEffective(card,now))M.fail("stored_value_card_not_effective");const row={id,studioId:M.STUDIO_ID,cardId,lineUserId:line,note:txt(note),status:"pending",createdAt:now},action={id,type:"stored_value_debit_review",responsibleStudioId:M.STUDIO_ID,status:"pending",source:{type:"storedValueDebitRequests",id},target:{type:"storedValueCards",id:cardId},createdAt:now};tx.create(path("storedValueDebitRequests",id),row);tx.create(path("pendingActions",id),action);tx.set(path("pendingActionStudioViews",M.STUDIO_ID),pendingView(pending,action));return{id,status:"pending",idempotent:false};});}
-async function createMemberApplication(db,{lineUserId,operationId,now,name,contact="",note=""}){const line=txt(lineUserId),applicantName=txt(name);M.isoDate(now);if(!line)M.fail("stored_value_line_identity_required");if(applicantName.length<2||applicantName.length>80)M.fail("stored_value_applicant_name_invalid");const id=requestId("application",line,operationId);return db.transact(async tx=>{const [old,pending]=await Promise.all([tx.get(path("storedValueMemberApplications",id)),tx.get(path("pendingActionStudioViews",M.STUDIO_ID))]);if(old)return{id,status:old.status,idempotent:true};const row={id,studioId:M.STUDIO_ID,lineUserId:line,name:applicantName,contact:txt(contact).slice(0,120),note:txt(note).slice(0,500),status:"pending",createdAt:now},action={id,type:"stored_value_member_application_review",responsibleStudioId:M.STUDIO_ID,status:"pending",source:{type:"storedValueMemberApplications",id},target:null,createdAt:now};tx.create(path("storedValueMemberApplications",id),row);tx.create(path("pendingActions",id),action);tx.set(path("pendingActionStudioViews",M.STUDIO_ID),pendingView(pending,action));return{id,status:"pending",idempotent:false};});}
-async function createRebindRequest(db,{lineUserId,memberNumber,operationId,now,displayName=""}){const line=txt(lineUserId),number=M.memberNumber(memberNumber);M.isoDate(now);if(!line)M.fail("stored_value_line_identity_required");const id=requestId("rebind",line,operationId);return db.transact(async tx=>{const bindingPath=path("storedValueLineBindings",M.lineKey(line));const [old,index,binding]=await Promise.all([tx.get(path("storedValueRebindRequests",id)),tx.get(path("storedValueMemberNumbers",number)),tx.get(bindingPath)]);if(old)return{id,status:old.status,idempotent:true};if(binding&&["pending","active"].includes(binding.status))M.fail("stored_value_claim_already_pending_or_bound");if(!index)M.fail("stored_value_member_number_not_claimable");const [card,pending]=await Promise.all([tx.get(path("storedValueCards",index.cardId)),tx.get(path("pendingActionStudioViews",M.STUDIO_ID))]);if(!card||card.studioId!==M.STUDIO_ID||card.claimStatus!=="claimed"||!card.claimedLineUserId||card.claimedLineUserId===line)M.fail("stored_value_rebind_not_available");const row={id,studioId:M.STUDIO_ID,cardId:card.cardId,memberNumber:number,newLineUserId:line,displayName:txt(displayName),status:"pending",createdAt:now},action={id,type:"stored_value_rebind_review",responsibleStudioId:M.STUDIO_ID,status:"pending",source:{type:"storedValueRebindRequests",id},target:{type:"storedValueCards",id:card.cardId},createdAt:now};tx.create(path("storedValueRebindRequests",id),row);tx.set(bindingPath,{studioId:M.STUDIO_ID,lineKey:M.lineKey(line),lineUserId:line,cardId:card.cardId,status:"pending",requestId:id,bindingType:"rebind",createdAt:now});tx.create(path("pendingActions",id),action);tx.set(path("pendingActionStudioViews",M.STUDIO_ID),pendingView(pending,action));return{id,status:"pending",idempotent:false};});}
-module.exports={createClaimRequest,createDebitRequest,createMemberApplication,createRebindRequest,pendingView};
+
+function requestId(kind, studioId, lineUserId, operationId) {
+  const operation = M.validateOperationId(operationId), scope = M.studioId(studioId), line = txt(lineUserId);
+  if (!line) M.fail("stored_value_line_identity_required");
+  return `${kind}_${crypto.createHash("sha256").update(JSON.stringify(["stored-value-request-v2", scope, line, operation])).digest("hex").slice(0, 48)}`;
+}
+
+async function createClaimRequest(db, { studioId, lineUserId, memberNumber, operationId, now, displayName = "" }) {
+  const scope = M.studioId(studioId), line = txt(lineUserId), number = M.memberNumber(memberNumber);
+  M.isoDate(now); if (!line) M.fail("stored_value_line_identity_required");
+  const id = requestId("claim", scope, line, operationId), bindingPath = path("storedValueLineBindings", M.lineKey(scope, line));
+  return db.transact(async tx => {
+    const [old, program, index, binding] = await Promise.all([
+      tx.get(path("storedValueClaimRequests", id)), tx.get(path("storedValuePrograms", scope)),
+      tx.get(path("storedValueMemberNumbers", M.memberNumberKey(scope, number))), tx.get(bindingPath)
+    ]);
+    Commands.assertProgram(program, scope, { requireActive: true });
+    if (old) return { id, status: old.status, idempotent: true };
+    if (binding && ["pending", "active"].includes(binding.status)) M.fail("stored_value_claim_already_pending_or_bound");
+    if (!index || index.studioId !== scope) M.fail("stored_value_member_number_not_claimable");
+    const [card, pending] = await Promise.all([
+      tx.get(path("storedValueCards", index.cardId)), tx.get(path("pendingActionStudioViews", scope))
+    ]);
+    if (!card || card.studioId !== scope || card.claimStatus !== "unclaimed") M.fail("stored_value_member_number_not_claimable");
+    const row = { id, studioId: scope, cardId: card.cardId, memberNumber: number, lineUserId: line, displayName: txt(displayName), status: "pending", createdAt: now };
+    const action = { id, type: "stored_value_claim_review", responsibleStudioId: scope, status: "pending", source: { type: "storedValueClaimRequests", id }, target: { type: "storedValueCards", id: card.cardId }, createdAt: now };
+    tx.create(path("storedValueClaimRequests", id), row);
+    tx.set(bindingPath, { studioId: scope, lineKey: M.lineKey(scope, line), lineUserId: line, cardId: card.cardId, status: "pending", requestId: id, createdAt: now });
+    tx.create(path("pendingActions", id), action);
+    tx.set(path("pendingActionStudioViews", scope), pendingView(pending, action, scope));
+    return { id, status: "pending", idempotent: false };
+  });
+}
+
+async function createDebitRequest(db, { studioId, cardId, lineUserId, operationId, now, note = "" }) {
+  const scope = M.studioId(studioId), line = txt(lineUserId);
+  M.isoDate(now); if (!line) M.fail("stored_value_line_identity_required");
+  const id = requestId("debit", scope, line, operationId);
+  return db.transact(async tx => {
+    const [old, program, card, pending] = await Promise.all([
+      tx.get(path("storedValueDebitRequests", id)), tx.get(path("storedValuePrograms", scope)),
+      tx.get(path("storedValueCards", cardId)), tx.get(path("pendingActionStudioViews", scope))
+    ]);
+    Commands.assertProgram(program, scope, { requireActive: true });
+    if (old) return { id, status: old.status, idempotent: true };
+    if (!card || card.studioId !== scope || card.claimedLineUserId !== line) M.fail("stored_value_card_access_denied");
+    if (!M.isEffective(card, now, scope)) M.fail("stored_value_card_not_effective");
+    const row = { id, studioId: scope, cardId, lineUserId: line, note: txt(note), status: "pending", createdAt: now };
+    const action = { id, type: "stored_value_debit_review", responsibleStudioId: scope, status: "pending", source: { type: "storedValueDebitRequests", id }, target: { type: "storedValueCards", id: cardId }, createdAt: now };
+    tx.create(path("storedValueDebitRequests", id), row);
+    tx.create(path("pendingActions", id), action);
+    tx.set(path("pendingActionStudioViews", scope), pendingView(pending, action, scope));
+    return { id, status: "pending", idempotent: false };
+  });
+}
+
+async function createMemberApplication(db, { studioId, lineUserId, operationId, now, name, contact = "", note = "" }) {
+  const scope = M.studioId(studioId), line = txt(lineUserId), applicantName = txt(name);
+  M.isoDate(now); if (!line) M.fail("stored_value_line_identity_required");
+  if (applicantName.length < 2 || applicantName.length > 80) M.fail("stored_value_applicant_name_invalid");
+  const id = requestId("application", scope, line, operationId);
+  return db.transact(async tx => {
+    const [old, program, pending] = await Promise.all([
+      tx.get(path("storedValueMemberApplications", id)), tx.get(path("storedValuePrograms", scope)),
+      tx.get(path("pendingActionStudioViews", scope))
+    ]);
+    Commands.assertProgram(program, scope, { requireActive: true });
+    if (old) return { id, status: old.status, idempotent: true };
+    const row = { id, studioId: scope, lineUserId: line, name: applicantName, contact: txt(contact).slice(0, 120), note: txt(note).slice(0, 500), status: "pending", createdAt: now };
+    const action = { id, type: "stored_value_member_application_review", responsibleStudioId: scope, status: "pending", source: { type: "storedValueMemberApplications", id }, target: null, createdAt: now };
+    tx.create(path("storedValueMemberApplications", id), row);
+    tx.create(path("pendingActions", id), action);
+    tx.set(path("pendingActionStudioViews", scope), pendingView(pending, action, scope));
+    return { id, status: "pending", idempotent: false };
+  });
+}
+
+async function createRebindRequest(db, { studioId, lineUserId, memberNumber, operationId, now, displayName = "" }) {
+  const scope = M.studioId(studioId), line = txt(lineUserId), number = M.memberNumber(memberNumber);
+  M.isoDate(now); if (!line) M.fail("stored_value_line_identity_required");
+  const id = requestId("rebind", scope, line, operationId), bindingPath = path("storedValueLineBindings", M.lineKey(scope, line));
+  return db.transact(async tx => {
+    const [old, program, index, binding] = await Promise.all([
+      tx.get(path("storedValueRebindRequests", id)), tx.get(path("storedValuePrograms", scope)),
+      tx.get(path("storedValueMemberNumbers", M.memberNumberKey(scope, number))), tx.get(bindingPath)
+    ]);
+    Commands.assertProgram(program, scope, { requireActive: true });
+    if (old) return { id, status: old.status, idempotent: true };
+    if (binding && ["pending", "active"].includes(binding.status)) M.fail("stored_value_claim_already_pending_or_bound");
+    if (!index || index.studioId !== scope) M.fail("stored_value_member_number_not_claimable");
+    const [card, pending] = await Promise.all([
+      tx.get(path("storedValueCards", index.cardId)), tx.get(path("pendingActionStudioViews", scope))
+    ]);
+    if (!card || card.studioId !== scope || card.claimStatus !== "claimed" || !card.claimedLineUserId || card.claimedLineUserId === line) M.fail("stored_value_rebind_not_available");
+    const row = { id, studioId: scope, cardId: card.cardId, memberNumber: number, newLineUserId: line, displayName: txt(displayName), status: "pending", createdAt: now };
+    const action = { id, type: "stored_value_rebind_review", responsibleStudioId: scope, status: "pending", source: { type: "storedValueRebindRequests", id }, target: { type: "storedValueCards", id: card.cardId }, createdAt: now };
+    tx.create(path("storedValueRebindRequests", id), row);
+    tx.set(bindingPath, { studioId: scope, lineKey: M.lineKey(scope, line), lineUserId: line, cardId: card.cardId, status: "pending", requestId: id, bindingType: "rebind", createdAt: now });
+    tx.create(path("pendingActions", id), action);
+    tx.set(path("pendingActionStudioViews", scope), pendingView(pending, action, scope));
+    return { id, status: "pending", idempotent: false };
+  });
+}
+
+module.exports = { createClaimRequest, createDebitRequest, createMemberApplication, createRebindRequest, pendingView, requestId };

@@ -1,15 +1,124 @@
 "use strict";
-const crypto=require("node:crypto");
-const STUDIO_ID="kaiwei-private", PROGRAM_ID="standard-10000", INITIAL_CREDIT=10000;
-const CREDIT=new Set(["initial_credit","legacy_opening_balance","topup_credit","purchase_reversal_credit"]);
-const DEBIT=new Set(["purchase_debit","topup_refund_debit"]);
-function fail(code){const e=new Error(code);e.code=code;throw e;}
-function money(v,{positive=false}={}){if(!Number.isSafeInteger(v)||v<0||(positive&&v===0))fail("stored_value_invalid_integer_twd");return v;}
-function personKey(id){if(typeof id!=="string"||!id.trim())fail("stored_value_person_required");return crypto.createHash("sha256").update(JSON.stringify(["jly-stored-value-person-key-v1",STUDIO_ID,id.trim()])).digest("hex");}
-function lineKey(id){if(typeof id!=="string"||!id.trim())fail("stored_value_line_identity_required");return crypto.createHash("sha256").update(JSON.stringify(["jly-stored-value-line-v1",STUDIO_ID,id.trim()])).digest("hex");}
-function memberNumber(v){const n=String(v||"").trim().toUpperCase();if(!/^KW-[A-Z2-9]{6,12}$/.test(n))fail("stored_value_member_number_invalid");return n;}
-function generateMemberNumber(seed){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",bytes=typeof seed==="string"&&seed.trim()?crypto.createHash("sha256").update(JSON.stringify(["jly-stored-value-member-number-v1",STUDIO_ID,seed.trim()])).digest():crypto.randomBytes(8);let out="KW-";for(let i=0;i<8;i+=1)out+=alphabet[bytes[i]%alphabet.length];return out;}
-function isoDate(v){if(typeof v!=="string"||!/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z$/.test(v)||!Number.isFinite(Date.parse(v)))fail("stored_value_datetime_invalid");return v;}
-function isEffective(c,now){const t=Date.parse(isoDate(now)),a=c&&c.activationScheduledAt?Date.parse(isoDate(c.activationScheduledAt)):NaN;return !!c&&c.studioId===STUDIO_ID&&c.paymentStatus==="payment_confirmed"&&Number.isFinite(a)&&t>=a&&!c.suspendedAt&&!c.closedAt&&!(["suspended","closed"].includes(c.activationStatus));}
-function computeBalance(b,type,a){money(b);money(a,{positive:true});const sign=CREDIT.has(type)?1:DEBIT.has(type)?-1:0;if(!sign)fail("stored_value_type_invalid");const n=b+sign*a;if(!Number.isSafeInteger(n))fail("stored_value_overflow");if(n<0)fail("stored_value_insufficient_balance");return n;}
-module.exports={STUDIO_ID,PROGRAM_ID,INITIAL_CREDIT,CREDIT,DEBIT,fail,money,personKey,lineKey,memberNumber,generateMemberNumber,isoDate,isEffective,computeBalance};
+
+const crypto = require("node:crypto");
+
+const CREDIT = new Set(["initial_credit", "legacy_opening_balance", "topup_credit", "purchase_reversal_credit"]);
+const DEBIT = new Set(["purchase_debit", "topup_refund_debit"]);
+
+function fail(code) {
+  const error = new Error(code);
+  error.code = code;
+  throw error;
+}
+
+function studioId(value) {
+  const id = String(value == null ? "" : value).trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(id)) fail("stored_value_studio_invalid");
+  return id;
+}
+
+function money(value, { positive = false } = {}) {
+  if (!Number.isSafeInteger(value) || value < 0 || (positive && value === 0)) fail("stored_value_invalid_integer_twd");
+  return value;
+}
+
+function basisPoints(value) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 10000) fail("stored_value_discount_invalid");
+  return value;
+}
+
+function hash(parts) {
+  return crypto.createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+function scopedKey(namespace, rawStudioId, value) {
+  const scope = studioId(rawStudioId), normalized = String(value == null ? "" : value).trim();
+  if (!normalized) fail("stored_value_scope_value_required");
+  return hash([namespace, scope, normalized]);
+}
+
+function personKey(rawStudioId, personId) {
+  const value = String(personId == null ? "" : personId).trim();
+  if (!value) fail("stored_value_person_required");
+  return scopedKey("jly-stored-value-person-key-v2", rawStudioId, value);
+}
+
+function lineKey(rawStudioId, lineUserId) {
+  const value = String(lineUserId == null ? "" : lineUserId).trim();
+  if (!value) fail("stored_value_line_identity_required");
+  return scopedKey("jly-stored-value-line-v2", rawStudioId, value);
+}
+
+function validateOperationId(value) {
+  const id = String(value == null ? "" : value).trim();
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(id)) fail("stored_value_operation_invalid");
+  return id;
+}
+
+function operationKey(rawStudioId, operationId) {
+  return scopedKey("jly-stored-value-operation-v2", rawStudioId, validateOperationId(operationId));
+}
+
+function transactionKey(rawStudioId, operationId) {
+  return scopedKey("jly-stored-value-transaction-v2", rawStudioId, validateOperationId(operationId));
+}
+
+function memberNumberPrefix(value) {
+  const prefix = String(value == null ? "" : value).trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,8}$/.test(prefix)) fail("stored_value_member_number_prefix_invalid");
+  return prefix;
+}
+
+function memberNumber(value, expectedPrefix = null) {
+  const number = String(value || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,8}-[A-Z2-9]{6,12}$/.test(number)) fail("stored_value_member_number_invalid");
+  if (expectedPrefix && !number.startsWith(`${memberNumberPrefix(expectedPrefix)}-`)) fail("stored_value_member_number_prefix_mismatch");
+  return number;
+}
+
+function memberNumberKey(rawStudioId, value) {
+  return scopedKey("jly-stored-value-member-number-v2", rawStudioId, memberNumber(value));
+}
+
+function auditKey(namespace, rawStudioId, operationId) {
+  return scopedKey(`jly-stored-value-${namespace}-v2`, rawStudioId, validateOperationId(operationId));
+}
+
+function generateMemberNumber({ studioId: rawStudioId, prefix, seed }) {
+  const scope = studioId(rawStudioId), normalizedPrefix = memberNumberPrefix(prefix), alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = typeof seed === "string" && seed.trim()
+    ? crypto.createHash("sha256").update(JSON.stringify(["jly-stored-value-member-number-v2", scope, seed.trim()])).digest()
+    : crypto.randomBytes(8);
+  let output = `${normalizedPrefix}-`;
+  for (let index = 0; index < 8; index += 1) output += alphabet[bytes[index] % alphabet.length];
+  return output;
+}
+
+function isoDate(value) {
+  if (typeof value !== "string" || !/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z$/.test(value) || !Number.isFinite(Date.parse(value))) fail("stored_value_datetime_invalid");
+  return value;
+}
+
+function isEffective(card, now, expectedStudioId = null) {
+  const current = Date.parse(isoDate(now));
+  const activation = card && card.activationScheduledAt ? Date.parse(isoDate(card.activationScheduledAt)) : NaN;
+  const scopeMatches = !expectedStudioId || (card && card.studioId === studioId(expectedStudioId));
+  return !!card && scopeMatches && card.paymentStatus === "payment_confirmed" && Number.isFinite(activation) && current >= activation &&
+    !card.suspendedAt && !card.closedAt && !["suspended", "closed"].includes(card.activationStatus);
+}
+
+function computeBalance(balance, type, amount) {
+  money(balance); money(amount, { positive: true });
+  const sign = CREDIT.has(type) ? 1 : DEBIT.has(type) ? -1 : 0;
+  if (!sign) fail("stored_value_type_invalid");
+  const next = balance + sign * amount;
+  if (!Number.isSafeInteger(next)) fail("stored_value_overflow");
+  if (next < 0) fail("stored_value_insufficient_balance");
+  return next;
+}
+
+module.exports = {
+  CREDIT, DEBIT, fail, studioId, money, basisPoints, personKey, lineKey, operationKey, transactionKey,
+  memberNumberKey, auditKey, memberNumberPrefix, memberNumber, generateMemberNumber, validateOperationId,
+  isoDate, isEffective, computeBalance
+};
