@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {createHandler}=require("../../api/personal-calendar-change-notify");
+const {createHandler}=require("../../server-handlers/personal-calendar-change-notify");
 function response(){return {statusCode:200,setHeader(){},end(v){this.body=JSON.parse(v)}};}
 function setup(overrides={}){
  let claimed=false,notifies=0,reads=0;

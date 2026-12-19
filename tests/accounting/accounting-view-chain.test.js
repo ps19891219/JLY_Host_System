@@ -172,7 +172,7 @@ test("Car Detail 明細直接讀 canonical accountingEntries，不以 activityCu
 
 test("玩家車團帳務 API 不再混用 legacy getCarAccountingView", () => {
   const contextApi = fs.readFileSync(
-    path.join(__dirname, "../../api/group-assistant-context.js"),
+    path.join(__dirname, "../../server-handlers/group-assistant-context.js"),
     "utf8"
   );
 

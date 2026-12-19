@@ -4,7 +4,7 @@ const read=fs.readFileSync("js/modules/work-schedule/work-schedule-read-view.js"
 const dashboard=fs.readFileSync("js/modules/work-schedule/work-schedule-dashboard.js","utf8");
 const composer=fs.readFileSync("js/modules/work-schedule/work-schedule-session-composer.js","utf8");
 const matching=fs.readFileSync("js/modules/work-schedule/studio-matching-workspace.js","utf8");
-const vote=fs.readFileSync("api/studio-matching-vote-context.js","utf8");
+const vote=fs.readFileSync("server-handlers/studio-matching-vote-context.js","utf8");
 
 function body(name){
   const marker="async function "+name;

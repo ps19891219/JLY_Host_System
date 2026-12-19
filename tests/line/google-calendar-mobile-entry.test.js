@@ -2,7 +2,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path");
 const {buildMobileCalendarEvent,buildMobileCalendarDraft,buildMobileCalendarEventWithEnd,buildIcs}=require("../../services/line/mobile-calendar-event");
-const {createHandler}=require("../../api/car-calendar-event");
+const {createHandler}=require("../../server-handlers/car-calendar-event");
 const car={id:"car-1",scriptName:"測試車車",gameDate:"2026-10-20",gameTime:"09:00",calendar:{eventDurationMinutes:60},locationName:"台北",publicNote:"群組見"};
 function fakeResponse(){return {headers:{},setHeader(key,v){this.headers[key.toLowerCase()]=v;},end(body){this.body=body;}};}
 test("mobile event exact Taiwan timestamps and ICS download",()=>{

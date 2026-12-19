@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 
 const { viewerState, identityIds } = require("../../services/car/car-view-access");
 const { submitCarEntry, formalProfileId } = require("../../services/car/car-entry-service");
-const { hydrateMemberSession } = require("../../api/car-view-context");
+const { hydrateMemberSession } = require("../../server-handlers/car-view-context");
 
 function fakeCarDb(initialCar) {
   let car = JSON.parse(JSON.stringify(initialCar));

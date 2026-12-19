@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const handlerFactory = require('../../api/play-history.js');
+const handlerFactory = require('../../server-handlers/play-history.js');
 
 function fakeDb(seed = {}) {
   const docs = new Map(Object.entries(seed).map(([path, value]) => [path, structuredClone(value)]));

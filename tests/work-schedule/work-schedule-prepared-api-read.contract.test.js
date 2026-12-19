@@ -1,7 +1,7 @@
 "use strict";
 const fs=require("node:fs"),assert=require("node:assert");
 const view=fs.readFileSync("js/modules/work-schedule/work-schedule-read-view.js","utf8");
-const api=fs.readFileSync("api/work-schedule-read-view.js","utf8");
+const api=fs.readFileSync("server-handlers/work-schedule-read-view.js","utf8");
 const page=fs.readFileSync("pages/work-schedule.html","utf8");
 
 const start=view.indexOf("async function loadWorkRows");

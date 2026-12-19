@@ -1,5 +1,5 @@
 const fs=require('fs');
-const api=fs.readFileSync('api/work-schedule-staff-confirmation.js','utf8');
+const api=fs.readFileSync('server-handlers/work-schedule-staff-confirmation.js','utf8');
 const domain=fs.readFileSync('shared/work-schedule/staff-assignment-confirmation.js','utf8');
 function ok(v,m){if(!v)throw new Error(m)}
 ok(!api.includes('collection("pendingActions")'),'employee confirmation must not invent a Pending Action collection before the shared core is identified');

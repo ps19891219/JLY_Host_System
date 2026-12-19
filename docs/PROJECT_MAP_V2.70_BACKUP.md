@@ -11,7 +11,7 @@
 
 - 現有 `pages/group-assistant.html?tab=accounting` 正式定位為 LINE 群組綁定車團的總帳入口，不另建重複頁面。
 - 新增 `services/accounting/activity-accounting-summary.js`，從唯一正式 Transaction 與 Settlement 建立總收入、總支出、成員實際付款／應負擔及一對一互抵後待結清摘要。
-- `api/group-assistant-context.js` 改讀 Accounting Core 摘要並以 `accountingViews/activityCurrent.summaryVersion` 快取；先比較帳目與核銷的最新更新版本，只有資料改變時才從正式帳目重建。
+- `server-handlers/group-assistant-context.js` 改讀 Accounting Core 摘要並以 `accountingViews/activityCurrent.summaryVersion` 快取；先比較帳目與核銷的最新更新版本，只有資料改變時才從正式帳目重建。
 - 總帳頁保留歷史實際付款金額，核銷只降低待結清金額；LINE 小助手既有「車團帳務／快速記帳」連結繼續進入同一頁面。
 
 ## V2.69 LINE 快速記帳結果回覆（2026-08-14）
@@ -31,7 +31,7 @@
 
 ## V2.66 玩家查看頁成員完整視圖（2026-08-14）
 
-- 新增 `api/car-view-context.js` 與 `services/car/car-view-access.js`，使用既有 30 天 LINE Member Session 比對車團 owner、`players` 與 `staffSlots` 的正式身份 ID。
+- 新增 `server-handlers/car-view-context.js` 與 `services/car/car-view-access.js`，使用既有 30 天 LINE Member Session 比對車團 owner、`players` 與 `staffSlots` 的正式身份 ID。
 - 正式車團成員可在 `pages/car-view.html` 查看完整車團、玩家、工作人員及座位資料；非成員只接收公開基本資訊，不回傳成員名單、座位或私人備註。
 - 玩家頁改由同網域 API 取得依權限裁切的資料；不需要每台車重新驗證，帳務、私人玩家資料及主揪管理操作仍不屬於玩家完整視圖。
 
@@ -378,14 +378,14 @@ js/line-callback.js
 Identity / Player Profile
 ```
 
-`api/line-login.js` 會在伺服器端向 LINE 交換授權碼、取得已驗證的 LINE Profile，並把 `lineUserId` 寫入目前的 JLY Member。連結時會確認 Member 存在、裝置身分相符，且同一 LINE 不得連結到另一位 Member。
+`server-handlers/line-login.js` 會在伺服器端向 LINE 交換授權碼、取得已驗證的 LINE Profile，並把 `lineUserId` 寫入目前的 JLY Member。連結時會確認 Member 存在、裝置身分相符，且同一 LINE 不得連結到另一位 Member。
 
 ### 6.2 LINE Messaging API Webhook
 
 ```text
 LINE Platform
     ↓ POST webhook
-api/line-webhook.js
+server-handlers/line-webhook.js
     ↓ 驗證 LINE_MESSAGING_CHANNEL_SECRET
 services/line/event-router.js
     ↓
@@ -442,7 +442,7 @@ Firestore
 - `assets/line/jly-assistant-rich-menu-v1.png`：2172 × 724 的三區選單圖片。
 - `assets/line/jly-assistant-rich-menu-v1.jpg`：實際上傳 LINE 的壓縮版本，必須維持在 1 MB 以下。
 - `scripts/setup-line-rich-menu.js`：建立、上傳並設為預設 Rich Menu 的設定程式。
-- `api/setup-line-rich-menu.js`：受管理密碼與啟用開關保護的 Vercel 套用端點。
+- `server-handlers/setup-line-rich-menu.js`：受管理密碼與啟用開關保護的 Vercel 套用端點。
 - `pages/setup-line-rich-menu.html`：手機可使用的一次性設定頁。
 - `services/line/message-router.js`：處理三個入口事件。
 - `tests/line/message-router.test.js`：入口路由測試。
@@ -746,7 +746,7 @@ matching
 | 個人招募 | `pages/recruit.html`、`js/recruit/` |
 | Google Calendar | `js/modules/calendar/` |
 | LINE 登入 | `js/line.js`、`js/line-callback.js` |
-| LINE Bot | `api/line-webhook.js`、`services/line/` |
+| LINE Bot | `server-handlers/line-webhook.js`、`services/line/` |
 | Firebase Admin | `services/firebase/admin.js` |
 
 ---
@@ -795,7 +795,7 @@ matching
 - 移除舊版文件中的重複段落。
 - 補入 LINE Webhook、Reply、Message Router 與 Group Binding 架構。
 - 補入 Firebase Admin 與伺服器環境變數。
-- 修正不存在的 `api/line-login.js` 描述。
+- 修正不存在的 `server-handlers/line-login.js` 描述。
 - 明確區分 Current、Transitional、Compatibility、Legacy Candidate 與 Backup。
 - 記錄玩家資料庫入口缺檔、空文件及未追蹤檔案。
 

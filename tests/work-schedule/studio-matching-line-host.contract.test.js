@@ -1,5 +1,5 @@
 const fs=require('fs'),assert=require('assert');
-const vote=fs.readFileSync('js/modules/work-schedule/studio-matching-vote.js','utf8'),page=fs.readFileSync('pages/studio-matching-vote.html','utf8'),ws=fs.readFileSync('js/modules/work-schedule/studio-matching-workspace.js','utf8'),composer=fs.readFileSync('js/modules/work-schedule/work-schedule-session-composer.js','utf8'),api=fs.readFileSync('api/studio-matching-vote-context.js','utf8'),loginState=fs.readFileSync('api/line-login-state.js','utf8');
+const vote=fs.readFileSync('js/modules/work-schedule/studio-matching-vote.js','utf8'),page=fs.readFileSync('pages/studio-matching-vote.html','utf8'),ws=fs.readFileSync('js/modules/work-schedule/studio-matching-workspace.js','utf8'),composer=fs.readFileSync('js/modules/work-schedule/work-schedule-session-composer.js','utf8'),api=fs.readFileSync('server-handlers/studio-matching-vote-context.js','utf8'),loginState=fs.readFileSync('server-handlers/line-login-state.js','utf8');
 assert(!page.includes('voteName'));
 assert(page.includes('/js/line.js?v=3'));
 assert(vote.includes('JLYLineLogin.start'));

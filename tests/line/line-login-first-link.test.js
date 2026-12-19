@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { linkPlayerProfile, allowsVerifiedFirstLink } = require("../../api/line-login");
+const { linkPlayerProfile, allowsVerifiedFirstLink } = require("../../server-handlers/line-login");
 
 function emptyPlayersDb() {
   return {

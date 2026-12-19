@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createHandler } = require("../../api/line-login");
+const { createHandler } = require("../../server-handlers/line-login");
 
 function response() {
   return {

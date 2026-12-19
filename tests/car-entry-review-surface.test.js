@@ -1,5 +1,5 @@
 const fs=require('fs'),assert=require('assert');
-const api=fs.readFileSync('api/car-view-context.js','utf8');
+const api=fs.readFileSync('server-handlers/car-view-context.js','utf8');
 const review=fs.readFileSync('js/application-review.js','utf8');
 const page=fs.readFileSync('pages/application-review.html','utf8');
 assert(api.includes('"player_capacity_full"'),'player capacity full must be mapped as an expected conflict');

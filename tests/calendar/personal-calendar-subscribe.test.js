@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {createHandler}=require("../../api/personal-calendar-subscribe");
+const {createHandler}=require("../../server-handlers/personal-calendar-subscribe");
 function res(){return{statusCode:200,headers:{},setHeader(k,v){this.headers[k]=v},end(v){this.body=JSON.parse(v)}}}
 test("requires verified LINE session",async()=>{
  const response=res();

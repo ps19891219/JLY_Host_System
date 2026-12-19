@@ -60,7 +60,7 @@ Current Person source (`players` collection, compatibility name)
 - `js/modules/car/detail/player/player-manual-add.js`
 - `services/line/group-car-binding-service.js`
 - `services/line/group-car-pairing-service.js`
-- `api/line-group-pairing-code.js`
+- `server-handlers/line-group-pairing-code.js`
 - `tests/member-person-directory.test.js`
 - `tests/car/player-manual-add-identity.test.js`
 

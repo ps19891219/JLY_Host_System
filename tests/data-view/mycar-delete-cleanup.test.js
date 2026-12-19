@@ -15,7 +15,7 @@ const repair = require(
 
 const root = path.join(__dirname, "../..");
 const deleteApi = fs.readFileSync(
-  path.join(root, "api/delete-test-car.js"),
+  path.join(root, "server-handlers/delete-test-car.js"),
   "utf8"
 );
 const mycarPage = fs.readFileSync(

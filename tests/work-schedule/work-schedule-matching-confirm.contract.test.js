@@ -20,7 +20,7 @@ const policy=fs.readFileSync('js/modules/work-schedule/work-schedule-change-poli
 assert(policy.includes('confirmationInvalidated'));
 assert(lifecycle.includes("confirmationInvalidated?'invalidated'"));
 
-const confirmApi=fs.readFileSync('api/work-schedule-staff-confirmation.js','utf8');
+const confirmApi=fs.readFileSync('server-handlers/work-schedule-staff-confirmation.js','utf8');
 assert(confirmApi.includes('tentativePersonIds'));
 assert(confirmApi.includes('nextAssigned.add(personId)'));
 assert(confirmApi.includes('nextTentative.delete(personId)'));
@@ -39,7 +39,7 @@ assert(lifecycle.includes("states[id]='invalidated'"));
 assert(lifecycle.includes('tentativePersonIds:nextTentative'));
 assert(lifecycle.includes('assignedPersonIds:nextAssigned'));
 
-const confirmationApi=fs.readFileSync('api/work-schedule-staff-confirmation.js','utf8');
+const confirmationApi=fs.readFileSync('server-handlers/work-schedule-staff-confirmation.js','utf8');
 assert(confirmationApi.includes('domain.invalidateIfChanged(a.doc.data(),shift)'),'POST must invalidate stale persisted confirmation before reconfirming');
 
 assert(confirmationApi.includes('current.status===domain.STATUS.INVALIDATED'),'decline must handle invalidated assignments');

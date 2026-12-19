@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path');
 const root=path.resolve(__dirname,'../..');
-const api=fs.readFileSync(path.join(root,'api/work-schedule-staff-context.js'),'utf8');
+const api=fs.readFileSync(path.join(root,'server-handlers/work-schedule-staff-context.js'),'utf8');
 const page=fs.readFileSync(path.join(root,'js/modules/work-schedule/work-schedule-staff-page.js'),'utf8');
 const renderer=fs.readFileSync(path.join(root,'js/modules/work-schedule/work-schedule-read-renderer.js'),'utf8');
 function ok(v,m){if(!v)throw new Error(m)}

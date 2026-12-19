@@ -111,7 +111,7 @@ test("batch page is explicitly server-authorized and uses no local direct write"
 });
 test("existing LINE pairing path remains while new action uses origin and signed session",()=>{
   const fs=require("node:fs"),path=require("node:path");
-  const source=fs.readFileSync(path.join(__dirname,"../../api/line-group-pairing-code.js"),"utf8");
+  const source=fs.readFileSync(path.join(__dirname,"../../server-handlers/line-group-pairing-code.js"),"utf8");
   assert.match(source,/repair_three_known_car_views/);
   assert.match(source,/verifyMemberSession\(readCookie\(req\)\)/);
   assert.match(source,/const \[car, players\] = await Promise\.all/);

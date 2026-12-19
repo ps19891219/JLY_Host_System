@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
-const {allowsVerifiedFirstLink,allowsExistingIdentityRecovery}=require("../../api/line-login");
-const loginState = require("../../api/line-login-state");
+const {allowsVerifiedFirstLink,allowsExistingIdentityRecovery}=require("../../server-handlers/line-login");
+const loginState = require("../../server-handlers/line-login-state");
 const read=pathSuffix=>fs.readFileSync(path.join(__dirname,"../../",pathSuffix),"utf8");
 test("three-car maintenance purpose only recovers an already-linked formal LINE identity",()=>{
  assert.equal(allowsExistingIdentityRecovery("car_repair_entry"),true);
@@ -11,7 +11,7 @@ test("three-car maintenance purpose only recovers an already-linked formal LINE 
  assert.equal(allowsVerifiedFirstLink("work_schedule_staff_entry"),false);
 });
 test("LINE login state explicitly supports new narrow maintenance purpose",()=>{
- assert.match(read("api/line-login-state.js"),/"car_repair_entry"/);
+ assert.match(read("server-handlers/line-login-state.js"),/"car_repair_entry"/);
  assert.ok(typeof loginState==="function");
 });
 test("repair UI loads existing LINE OAuth launcher before batch client",()=>{
@@ -29,7 +29,7 @@ test("repair form only begins LINE authentication on explicit login button click
 test("new login purpose preserves signed session callback and old pairing endpoint",()=>{
  const callback=read("js/line-callback.js");
  const state=read("services/line/login-state.js");
- const backend=read("api/line-group-pairing-code.js");
+ const backend=read("server-handlers/line-group-pairing-code.js");
  assert.match(callback,/exchangeLineAuthorizationCode/);
  assert.match(state,/verifyLoginState/);
  assert.match(backend,/verifyMemberSession\(readCookie\(req\)\)/);

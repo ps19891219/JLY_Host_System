@@ -15,8 +15,8 @@
 - Snapshot verification records `verifiedAt` / `verifiedBy`, clears accumulated join/leave deltas, and completes the same `line_membership_review` Pending Action.
 - `line_membership_review` uses the host/owner as `responsiblePersonId` and provides a direct target to the mobile review page.
 - New server modules: `services/line/group-membership-client.js`, `services/line/group-membership-health-service.js`, `services/line/group-membership-event-service.js`, and `services/firebase/line-group-membership-repository.js`.
-- New host surface: `pages/line-membership-review.html`, with homepage pending entry through `js/modules/pending/line-membership-pending.js` and server actions through `api/line-membership-health.js`.
-- `api/line-webhook.js` keeps signature verification and the existing event router, while membership health processing is isolated so a membership-health failure does not replace the established LINE assistant routing path.
+- New host surface: `pages/line-membership-review.html`, with homepage pending entry through `js/modules/pending/line-membership-pending.js` and server actions through `server-handlers/line-membership-health.js`.
+- `server-handlers/line-webhook.js` keeps signature verification and the existing event router, while membership health processing is isolated so a membership-health failure does not replace the established LINE assistant routing path.
 - Regression coverage: `tests/line/group-membership-health-service.test.js`. Full branch regression on 2026-09-03: `379 tests / 379 pass / 0 fail`.
 
 ## Formal Baseline

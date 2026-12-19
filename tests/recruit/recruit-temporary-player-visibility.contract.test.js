@@ -9,7 +9,7 @@ const mycar = fs.readFileSync(path.join(root, "js/mycar-temporary-share.js"), "u
 const shareData = fs.readFileSync(path.join(root, "js/recruit/recruit-share-data.js"), "utf8");
 const recruitRender = fs.readFileSync(path.join(root, "js/recruit/recruit-render.js"), "utf8");
 const carView = fs.readFileSync(path.join(root, "js/car/car-view.js"), "utf8");
-const api = fs.readFileSync(path.join(root, "api/car-view-context.js"), "utf8");
+const api = fs.readFileSync(path.join(root, "server-handlers/car-view-context.js"), "utf8");
 
 assert(mycar.includes("mycarTemporaryShareShowPlayers"));
 assert(mycar.includes("{ showPlayers }"));

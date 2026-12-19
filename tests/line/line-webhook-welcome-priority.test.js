@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { processVerifiedEvents } = require("../../api/line-webhook");
+const { processVerifiedEvents } = require("../../server-handlers/line-webhook");
 
 test("memberJoined uses fast welcome path before membership health bookkeeping", async () => {
   const order = [];

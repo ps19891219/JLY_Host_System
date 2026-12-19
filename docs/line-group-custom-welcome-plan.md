@@ -3,7 +3,7 @@
 Status: implementation pending; do not deploy or merge this branch as a completed feature.
 
 ## Existing production flow
-- api/line-webhook.js dispatches memberJoined through services/line/member-welcome-fastpath.js before other processing.
+- server-handlers/line-webhook.js dispatches memberJoined through services/line/member-welcome-fastpath.js before other processing.
 - Bound groups receive services/line/member-welcome-card.js with DM, player signup and calendar actions.
 - Unbound groups currently receive no memberJoined welcome. Do not silently enable them before group-specific opt-in and secure ownership verification.
 

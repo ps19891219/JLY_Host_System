@@ -14,7 +14,7 @@ This is a merge gate for Studio/Employee/Player parallel work. A raw query token
 Query-bearing code remains because this PR contains the Read View repository/build/update layer itself plus targeted matching vote context. Before merge, verify every normal page path resolves to prepared views and that repair/rebuild code cannot execute implicitly.
 
 ### PR #262
-`api/work-schedule-staff-confirmation.js` performs targeted identity, Studio membership, shift and confirmation reads for an explicit employee confirm/decline action. These are action/security reads, not list reconstruction. Before merge, bound legacy LINE identity lookup and ensure employee list pages do not use this endpoint as a list loader.
+`server-handlers/work-schedule-staff-confirmation.js` performs targeted identity, Studio membership, shift and confirmation reads for an explicit employee confirm/decline action. These are action/security reads, not list reconstruction. Before merge, bound legacy LINE identity lookup and ensure employee list pages do not use this endpoint as a list loader.
 
 ### PR #263
 Repository/service reads are concentrated in explicit Booking/Activity commands and prepared-view maintenance. Existing read-budget/read-boundary tests are the correct direction. Before merge, confirm Booking/Recruitment list UIs never fall back to scanning `cars` or booking source collections when a view is absent.
