@@ -1,16 +1,16 @@
 # JLY Host System｜Project Map
 
-## 2026/12/17 JLY Studio 儲值會員卡 V1（凱崴私團首租戶，本地可驗收）
+## 2026/12/19 JLY Studio 儲值會員卡 V1（凱崴私團首租戶，本地可驗收）
 - 儲值會員卡是 JLY 提供給既有 Studio 使用的共用能力，不是凱崴私團專屬核心，也不建立第二套 Studio／Person／LINE Identity。凱崴私團 `studioId=kaiwei-private` 是第一個方案設定與管理入口；每間工作室以自己的 `storedValuePrograms/{studioId}`、權限、永久會員編號、卡片、帳本及 Prepared View 隔離。
 - `services/stored-value/` 使用新台幣整數元；Person 終身卡唯一鍵、LINE Binding、會員編號、Operation、Transaction 及 Audit 文件鍵均納入 Studio scope。同一 Person 可在不同 Studio 各持有一張卡，但不得跨店讀取、扣款或共用餘額。永久會員編號前綴、首次購卡金額、首次入帳金額、折扣基點及尾數規則由各 Studio Program 設定，不寫死凱崴或九折。
 - 新增 Person 終身卡唯一鍵、系統永久會員編號索引、Firestore Transaction adapter、首次入帳／舊卡期初餘額／續儲／扣款／購買沖正／續儲退款及 Operation ID 冪等控制。方案開出第一張卡後鎖定金額、折扣與會員編號規則，避免既有帳務語意被事後改寫。
 - Card、Admin、Transaction、Daily Prepared View 與正式 Ledger 在同一交易 write-through。會員認領、找不到編號的新會員申請與扣款申請建立既有 `pendingActions` 及 `pendingActionStudioViews`；申請本身不建立正式 Person、卡片、儲值金或扣除餘額。
 - 店家核准認領時原子更新 LINE Binding、卡片、Card View、Admin View、申請、Pending Action 及 Audit；店家核准會員扣款時與直接扣款共用 `executeStoredValueDebitInTransaction()`，不建立第二套帳本。啟用時間異動另存 append-only Audit，不需 Cron 掃描。
-- `stored_value.*` 權限由該 Studio 的正式 `studioMemberships` 精準文件驗證；Owner／Manager 取得完整細項權限，一般 Staff 只取得明確授權。每個 API 都從請求取得 Studio scope 後重新驗證會員身分與資料歸屬，不能靠網址或前端傳入 Person ID 取得跨店權限。功能旗標 `STORED_VALUE_ENABLED`、`STORED_VALUE_MUTATIONS_ENABLED` 預設關閉。
-- 本地 Emulator 固定使用 `demo-jly-stored-value`，測試 Rules fixture 為 deny-by-default 且不連入正式 `firebase.json`。2026/12/12 已從 Firebase Console 唯讀核對 Production Rules：目前正式版本為全域 `allow read, write: if true`，不具帳務資料保護能力，屬正式啟用前阻擋；本輪沒有修改或發布 Rules。
+- `stored_value.*` 權限由該 Studio 的正式 `studioMemberships` 精準文件驗證；Owner／Manager 取得完整細項權限，一般 Staff 只取得明確授權。每個 API 都從請求取得 Studio scope 後重新驗證會員身分與資料歸屬，不能靠網址或前端傳入 Person ID 取得跨店權限。功能旗標 `STORED_VALUE_ENABLED`、`STORED_VALUE_MUTATIONS_ENABLED` 預設關閉；第一階段 Server allowlist 預設只接受 `kaiwei-private`，未來須明確設定才可開放其他 Studio。
+- 本地 Emulator 固定使用 `demo-jly-stored-value`，直接驗證 Repository 根目錄的 `firestore.rules`。2026/12/12 唯讀核對的 Production Rules 為全域 `allow read, write: if true`；本輪新增的相容遷移候選會明確拒絕瀏覽器讀寫所有 `storedValue*` 帳務集合，同時暫時保留既有非儲值功能的正式行為，金額操作只能經 Admin SDK Server API。Rules 尚未部署；JLY 全站 deny-by-default 仍是另案安全遷移，不能以本候選宣稱完成。
 - `api/stored-value-member.js`、`api/stored-value-admin.js` 與 `api/stored-value-admin-action.js` 已接既有簽章 LINE Session；會員入口採 `/pages/studio-member-card.html?studio=<studioId>` 的工作室共用網址，伺服器只接受已啟用的該 Studio Program。會員只讀自己的 Prepared View；管理名單採 25 筆分頁、待辦讀 Studio View、每日對帳精準讀日期 View。所有管理與金額命令重新驗證正式 Studio Membership。
 - `pages/studio-stored-value.html?studio=<studioId>` 是既有 Studio 後台內的管理能力，涵蓋方案設定、開卡、收款入帳、續儲、舊卡補登、認領／扣款審核、直接扣款、退款／沖正、啟用時間與每日對帳。凱崴私團入口已連入此共用頁面；正式彩虹原圖尚未在 Repository，會員頁明確保留素材介面，不以示意圖冒充。
-- 本地會員卡單元測試 21/21、Firestore Emulator 專項與 Rules 測試 13/13；完整 Repository 為 767 通過、7 項既有失敗，失敗仍是 MyCar／Work Schedule 舊契約。Emulator 已驗證兩個 Studio 可使用相同 Person／Operation 語意而資料互相隔離，跨店金額操作被拒。LINE 換綁採新 LINE 提出申請、店家原子核准並使舊綁定失效，另有 Audit；認領／換綁嘗試以 Studio + LINE identity 精準文件限流。尚待：依既有正式功能建立 deny-by-default Production Rules、正式 Rules 完整權限驗收、真實 LINE WebView／Safari 驗收、正式品牌素材及各店營業規則確認。未寫入 Production、未部署。
+- 本地會員卡單元／契約測試 28/28、Firestore Emulator 帳本與 Rules 測試 16/16；完整 Repository 為 774 通過、7 項既有失敗，失敗仍是 MyCar／Work Schedule 舊契約。Emulator 已驗證 Server 原子交易、冪等、防負餘額、舊卡期初餘額、收款參考、停用／恢復／不可逆關閉、Prepared View write-through、跨店隔離，以及所有儲值集合的 Browser SDK 讀寫拒絕。LINE 換綁採新 LINE 提出申請、店家原子核准並使舊綁定失效，另有 Audit；認領／換綁嘗試以 Studio + LINE identity 精準文件限流。尚待：正式 Rules 部署與部署後驗收、真實 LINE WebView／Safari 驗收、正式彩虹品牌素材及九折尾數等營業規則確認。未寫入 Production、未部署、功能旗標仍關閉。
 
 ## 2026/10/25 Work Schedule 無人班表、角色需求與缺額提示（本地施工）
 - 沿用 `workScheduleWorks.roles[]` 作為 Work／劇本的長期角色設定；Script Master 頁仍是接軌入口，沒有可沿用的正式人力欄位，本輪不建立第二套 Script Master。角色預設使用 `requiredStaffCount`，舊角色的 `requiredCount` 只作相容讀取。

@@ -193,8 +193,10 @@ async function issueCard(db, { studioId, personId, personAliases = [], holderNam
 async function postCredit(db, { studioId, cardId, operationId, actor, now, type, amount, paymentReference = null }) {
   const scope = requireActor(actor, "stored_value.adjust", studioId);
   M.isoDate(now); M.money(amount, { positive: true });
+  const reference = txt(paymentReference).slice(0, 160);
+  if (!reference) M.fail("stored_value_payment_reference_required");
   if (!["initial_credit", "legacy_opening_balance", "topup_credit"].includes(type)) M.fail("stored_value_type_invalid");
-  return db.transact(tx => once(tx, scope, operationId, { command: "credit", cardId, type, amount, paymentReference }, async operation => {
+  return db.transact(tx => once(tx, scope, operationId, { command: "credit", cardId, type, amount, paymentReference: reference }, async operation => {
     const date = now.slice(0, 10);
     const [card, daily, program] = await Promise.all([
       tx.get(path("storedValueCards", cardId)), tx.get(path("storedValueDailyViews", dailyViewId(scope, date))),
@@ -206,7 +208,7 @@ async function postCredit(db, { studioId, cardId, operationId, actor, now, type,
     if (type === "topup_credit" && card.paymentStatus !== "payment_confirmed") M.fail("stored_value_topup_requires_paid_card");
     if (type === "legacy_opening_balance" && card.balance !== 0) M.fail("stored_value_legacy_opening_invalid");
     const entry = Ledger.record({ studioId: scope, operationId, type, amount, card, actorPersonId: actor.personId, now });
-    entry.paymentReference = paymentReference;
+    entry.paymentReference = reference;
     const result = await applyLedger(tx, card, entry, operation, daily);
     return { cardId, transactionId: operationId, balance: result.card.balance, idempotent: false };
   }));
@@ -300,7 +302,39 @@ async function updateActivation(db, { studioId, cardId, operationId, actor, now,
   }));
 }
 
+async function updateCardStatus(db, { studioId, cardId, operationId, actor, now, action, reason }) {
+  const scope = requireActor(actor, "stored_value.issue", studioId), normalizedReason = txt(reason).slice(0, 500);
+  M.isoDate(now);
+  if (!["suspend", "resume", "close"].includes(action)) M.fail("stored_value_card_status_action_invalid");
+  if (!normalizedReason) M.fail("stored_value_card_status_reason_required");
+  return db.transact(tx => once(tx, scope, operationId, { command: "update_card_status", cardId, action, reason: normalizedReason }, async operation => {
+    const card = await tx.get(path("storedValueCards", cardId));
+    if (!card || card.studioId !== scope) M.fail("stored_value_card_missing");
+    if (card.closedAt) M.fail("stored_value_card_closed");
+    if (action === "suspend" && card.suspendedAt) M.fail("stored_value_card_already_suspended");
+    if (action === "resume" && !card.suspendedAt) M.fail("stored_value_card_not_suspended");
+    const before = { activationStatus: card.activationStatus, suspendedAt: card.suspendedAt || null, closedAt: card.closedAt || null };
+    const next = { ...card, updatedAt: now, version: (card.version || 0) + 1 };
+    if (action === "suspend") { next.activationStatus = "suspended"; next.suspendedAt = now; }
+    if (action === "resume") { next.activationStatus = "scheduled"; next.suspendedAt = null; }
+    if (action === "close") { next.activationStatus = "closed"; next.closedAt = now; next.suspendedAt = null; }
+    tx.set(path("storedValueCards", cardId), next);
+    tx.set(path("storedValueCardViews", cardId), view(next));
+    tx.set(path("storedValueAdminViews", cardId), view(next));
+    tx.create(path("storedValueActivationAudits", M.auditKey("card-status-audit", scope, operation.id)), {
+      studioId: scope, operationId: operation.id, cardId, action, reason: normalizedReason, before,
+      after: { activationStatus: next.activationStatus, suspendedAt: next.suspendedAt || null, closedAt: next.closedAt || null },
+      actorPersonId: actor.personId, createdAt: now
+    });
+    tx.create(path("storedValueOperations", operation.documentId), {
+      studioId: scope, operationId: operation.id, status: "completed", fingerprint: operation.fingerprint,
+      result: { cardId, activationStatus: next.activationStatus }, createdAt: now
+    });
+    return { cardId, activationStatus: next.activationStatus, idempotent: false };
+  }));
+}
+
 module.exports = {
   configureProgram, issueCard, postCredit, executeStoredValueDebit, executeStoredValueDebitInTransaction,
-  reversePurchase, refundTopup, updateActivation, view, programView, assertProgram, dailyViewId
+  reversePurchase, refundTopup, updateActivation, updateCardStatus, view, programView, assertProgram, dailyViewId
 };

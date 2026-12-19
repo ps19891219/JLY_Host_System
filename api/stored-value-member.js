@@ -24,6 +24,7 @@ module.exports = async function storedValueMember(req, res) {
     if (!session.valid) return send(res, 401, { success: false, error: "line_login_required" });
     const body = req.body || {}, query = req.query || {};
     const studioId = M.studioId(req.method === "GET" ? (query.studio || query.studioId) : body.studioId);
+    Flags.requireStudio(studioId);
     const lineUserId = txt(session.data.lineUserId), db = getFirestore();
     const programSnap = await db.collection("storedValuePrograms").doc(studioId).get();
     const program = Commands.assertProgram(programSnap.exists ? programSnap.data() : null, studioId, { requireActive: true });

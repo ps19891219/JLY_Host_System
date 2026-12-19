@@ -201,4 +201,35 @@ test("the same Person, member number and operation ID are isolated between Studi
   await assert.rejects(Commands.postCredit(adapter,{studioId:OTHER_STUDIO_ID,cardId:first.cardId,operationId:`cross-credit-${suffix}`,actor:otherActor,now,type:"initial_credit",amount:10000,paymentReference:"wrong studio"}),{code:"stored_value_card_missing"});
 });
 
+test("legacy opening balance requires an audit reference and updates ledger plus prepared views", async () => {
+  const suffix=String(process.pid),issued=await Commands.issueCard(adapter,{studioId:STUDIO_ID,personId:`legacy-person-balance-${suffix}`,number:"KW-4T8B6D",operationId:`issue-legacy-${suffix}`,actor,now,activationScheduledAt:"2026-12-04T00:00:00Z"});
+  await assert.rejects(Commands.postCredit(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`legacy-missing-ref-${suffix}`,actor,now,type:"legacy_opening_balance",amount:4321,paymentReference:""}),{code:"stored_value_payment_reference_required"});
+  const result=await Commands.postCredit(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`legacy-credit-${suffix}`,actor,now,type:"legacy_opening_balance",amount:4321,paymentReference:"舊手工卡盤點 2026-12-20"});
+  assert.equal(result.balance,4321);
+  const card=(await db.doc(`storedValueCards/${issued.cardId}`).get()).data(),view=(await db.doc(`storedValueCardViews/${issued.cardId}`).get()).data();
+  assert.equal(card.paymentStatus,"payment_confirmed");
+  assert.equal(card.paymentReference,"舊手工卡盤點 2026-12-20");
+  assert.equal(view.balance,4321);
+  await assert.rejects(Commands.postCredit(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`legacy-second-${suffix}`,actor,now,type:"legacy_opening_balance",amount:1,paymentReference:"不可重複"}),{code:"stored_value_legacy_opening_invalid"});
+});
+
+test("card suspension blocks debit, resume restores eligibility, and close is irreversible", async () => {
+  const suffix=String(process.pid),issued=await Commands.issueCard(adapter,{studioId:STUDIO_ID,personId:`status-person-${suffix}`,number:"KW-5U9C7E",operationId:`issue-status-${suffix}`,actor,now,activationScheduledAt:"2026-12-04T00:00:00Z"});
+  await Commands.postCredit(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-credit-${suffix}`,actor,now,type:"initial_credit",amount:10000,paymentReference:"status-test-paid"});
+  const suspended=await Commands.updateCardStatus(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-suspend-${suffix}`,actor,now,action:"suspend",reason:"本地驗收暫停"});
+  assert.equal(suspended.activationStatus,"suspended");
+  await assert.rejects(Commands.executeStoredValueDebit(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-debit-blocked-${suffix}`,actor,now,amount:100,originalPrice:100,discountPolicyId:DISCOUNT_POLICY}),{code:"stored_value_card_not_effective"});
+  const resumed=await Commands.updateCardStatus(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-resume-${suffix}`,actor,now,action:"resume",reason:"完成身分核對"});
+  assert.equal(resumed.activationStatus,"scheduled");
+  const debit=await Commands.executeStoredValueDebit(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-debit-${suffix}`,actor,now,amount:100,originalPrice:100,discountPolicyId:DISCOUNT_POLICY});
+  assert.equal(debit.balance,9900);
+  const closed=await Commands.updateCardStatus(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-close-${suffix}`,actor,now,action:"close",reason:"會員申請永久關閉"});
+  assert.equal(closed.activationStatus,"closed");
+  await assert.rejects(Commands.updateCardStatus(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-reopen-${suffix}`,actor,now,action:"resume",reason:"不可重新開啟"}),{code:"stored_value_card_closed"});
+  await assert.rejects(Commands.executeStoredValueDebit(adapter,{studioId:STUDIO_ID,cardId:issued.cardId,operationId:`status-debit-closed-${suffix}`,actor,now,amount:100,originalPrice:100,discountPolicyId:DISCOUNT_POLICY}),{code:"stored_value_card_not_effective"});
+  const audit=(await db.doc(`storedValueActivationAudits/${M.auditKey("card-status-audit",STUDIO_ID,`status-close-${suffix}`)}`).get()).data();
+  assert.equal(audit.action,"close");
+  assert.equal(audit.after.activationStatus,"closed");
+});
+
 test.after(async () => { await app.delete(); });

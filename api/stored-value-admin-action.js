@@ -20,7 +20,7 @@ const send = (res, status, body) => {
 const permission = {
   configure_program: "stored_value.issue", issue: "stored_value.issue", credit: "stored_value.adjust",
   debit: "stored_value.charge", reverse: "stored_value.adjust", refund_topup: "stored_value.adjust",
-  update_activation: "stored_value.issue", approve_claim: "stored_value.issue", reject_claim: "stored_value.issue",
+  update_activation: "stored_value.issue", update_card_status: "stored_value.issue", approve_claim: "stored_value.issue", reject_claim: "stored_value.issue",
   approve_rebind: "stored_value.issue", reject_rebind: "stored_value.issue",
   approve_member_application: "stored_value.issue", approve_debit_request: "stored_value.charge",
   reject_debit_request: "stored_value.charge", reject_member_application: "stored_value.issue"
@@ -33,6 +33,7 @@ module.exports = async function storedValueAdminAction(req, res) {
     const session = verifyMemberSession(readCookie(req), txt(process.env.LINE_CHANNEL_SECRET));
     if (!session.valid || session.data.provisional || !txt(session.data.profileId)) return send(res, 401, { success: false, error: "formal_line_login_required" });
     const body = req.body || {}, action = txt(body.action), required = permission[action], studioId = M.studioId(body.studioId);
+    Flags.requireStudio(studioId);
     if (!required) return send(res, 400, { success: false, error: "stored_value_admin_action_invalid" });
     const db = getFirestore(), actor = await Access.authorize(db, studioId, session.data.profileId, required);
     const adapter = createFirestoreAdapter(db), now = new Date().toISOString();
@@ -47,6 +48,7 @@ module.exports = async function storedValueAdminAction(req, res) {
     if (action === "reverse") result = await Commands.reversePurchase(adapter, { ...body, studioId, actor, now });
     if (action === "refund_topup") result = await Commands.refundTopup(adapter, { ...body, studioId, actor, now });
     if (action === "update_activation") result = await Commands.updateActivation(adapter, { ...body, studioId, actor, now });
+    if (action === "update_card_status") result = await Commands.updateCardStatus(adapter, { ...body, studioId, actor, now, action: body.cardStatusAction });
     if (action === "approve_claim") result = await Reviews.approveClaim(adapter, { ...body, studioId, actor, now });
     if (action === "reject_claim") result = await Reviews.rejectRequest(adapter, { ...body, studioId, kind: "claim", actor, now });
     if (action === "approve_rebind") result = await Reviews.approveRebind(adapter, { ...body, studioId, actor, now });

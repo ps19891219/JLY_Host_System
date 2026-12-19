@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Compatibility gate for the current JLY browser runtime. Existing non-stored-value
+    // collections retain the deployed behavior while the legacy rules are migrated.
+    // Every stored-value collection is server-only and denied to Firebase browser SDKs.
+    function isStoredValueCollection(collection) {
+      return collection in [
+        'storedValuePrograms',
+        'storedValuePersonKeys',
+        'storedValueCards',
+        'storedValueTransactions',
+        'storedValueTransactionViews',
+        'storedValueAdminTransactionViews',
+        'storedValueDebitRequests',
+        'storedValueClaimRequests',
+        'storedValueMemberApplications',
+        'storedValueRebindRequests',
+        'storedValueOperations',
+        'storedValueCardViews',
+        'storedValueAdminViews',
+        'storedValueClaimSearchViews',
+        'storedValueDailyViews',
+        'storedValueLineBindings',
+        'storedValueMemberNumbers',
+        'storedValueClaimAttempts',
+        'storedValueRefunds',
+        'storedValueReversals',
+        'storedValueProgramAudits',
+        'storedValueActivationAudits',
+        'storedValueClaimAudits',
+        'storedValueRebindAudits',
+        'storedValueMemberApplicationAudits',
+        'storedValueNotificationOutbox'
+      ];
+    }
+
+    match /{collection}/{document=**} {
+      allow read, write: if !isStoredValueCollection(collection);
+    }
+  }
+}

@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "rules": "tests/stored-value/fixtures/firestore.rules"
+    "rules": "firestore.rules"
   },
   "emulators": {
     "firestore": { "port": 8180 },
