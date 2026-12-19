@@ -26,7 +26,7 @@ async function authorize(db, studioId, personId, permission) {
   if (!snap.exists) M.fail("stored_value_permission_denied");
   const member = { id: snap.id, ...snap.data() }, memberStudio = txt(member.studioId || member.studioName).toLowerCase();
   if (txt(member.status || "active") !== "active" || txt(member.personId) !== person || memberStudio !== scope || !permissions(member).has(permission)) M.fail("stored_value_permission_denied");
-  return { studioId: scope, personId: person, active: true, permissions: [...permissions(member)], membershipId: snap.id };
+  return { studioId: scope, personId: person, active: true, roles: Array.isArray(member.roles) ? member.roles.map(txt).filter(Boolean) : [], permissions: [...permissions(member)], membershipId: snap.id };
 }
 
 module.exports = { KNOWN, membershipId, permissions, authorize };

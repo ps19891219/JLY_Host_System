@@ -35,7 +35,7 @@ module.exports = async function storedValueAdminAction(req, res) {
     const body = req.body || {}, action = txt(body.action), required = permission[action], studioId = M.studioId(body.studioId);
     Flags.requireStudio(studioId);
     if (!required) return send(res, 400, { success: false, error: "stored_value_admin_action_invalid" });
-    const db = getFirestore(), actor = await Access.authorize(db, studioId, session.data.profileId, required);
+    const db = getFirestore(), actor = Flags.requireTesterActor(await Access.authorize(db, studioId, session.data.profileId, required));
     const adapter = createFirestoreAdapter(db), now = new Date().toISOString();
     let result;
     if (action === "configure_program") result = await Commands.configureProgram(adapter, { ...body, studioId, actor, now });

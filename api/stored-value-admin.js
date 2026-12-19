@@ -24,7 +24,7 @@ module.exports = async function storedValueAdmin(req, res) {
     if (!session.valid || session.data.provisional || !txt(session.data.profileId)) return send(res, 401, { success: false, error: "formal_line_login_required" });
     const query = req.query || {}, studioId = M.studioId(query.studio || query.studioId), db = getFirestore();
     Flags.requireStudio(studioId);
-    await Access.authorize(db, studioId, session.data.profileId, "stored_value.view");
+    Flags.requireTesterActor(await Access.authorize(db, studioId, session.data.profileId, "stored_value.view"));
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
     if (type === "program") {
       const snap = await db.collection("storedValuePrograms").doc(studioId).get();

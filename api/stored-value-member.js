@@ -7,6 +7,7 @@ const Flags = require("../services/stored-value/feature-flags");
 const Requests = require("../services/stored-value/requests");
 const RateLimit = require("../services/stored-value/rate-limit");
 const Commands = require("../services/stored-value/commands");
+const Access = require("../services/stored-value/access");
 const M = require("../services/stored-value/model");
 
 const txt = value => String(value == null ? "" : value).trim();
@@ -26,6 +27,10 @@ module.exports = async function storedValueMember(req, res) {
     const studioId = M.studioId(req.method === "GET" ? (query.studio || query.studioId) : body.studioId);
     Flags.requireStudio(studioId);
     const lineUserId = txt(session.data.lineUserId), db = getFirestore();
+    if (Flags.testMode()) {
+      if (session.data.provisional || !txt(session.data.profileId)) return send(res, 403, { success: false, error: "stored_value_test_access_denied" });
+      Flags.requireTesterActor(await Access.authorize(db, studioId, session.data.profileId, "stored_value.view"));
+    }
     const programSnap = await db.collection("storedValuePrograms").doc(studioId).get();
     const program = Commands.assertProgram(programSnap.exists ? programSnap.data() : null, studioId, { requireActive: true });
     const publicProgram = Commands.programView(program);
