@@ -8,4 +8,11 @@ function requireMutations(env=process.env){if(!mutationsEnabled(env))throw Objec
 function allowedStudios(env=process.env){const configured=String(env.STORED_VALUE_ALLOWED_STUDIOS||DEFAULT_STUDIO_ID).split(",").map(value=>value.trim().toLowerCase()).filter(Boolean);return new Set(configured);}
 function requireStudio(studioId,env=process.env){const scope=String(studioId||"").trim().toLowerCase();if(!allowedStudios(env).has(scope))throw Object.assign(new Error("stored_value_studio_disabled"),{code:"stored_value_studio_disabled"});return scope;}
 function requireTesterActor(actor,env=process.env){if(!testMode(env))return actor;const roles=new Set((actor&&actor.roles||[]).map(value=>String(value).trim().toLowerCase()));if(!roles.has("owner"))throw Object.assign(new Error("stored_value_test_access_denied"),{code:"stored_value_test_access_denied"});return actor;}
-module.exports={DEFAULT_STUDIO_ID,enabled,mutationsEnabled,testMode,requireEnabled,requireMutations,allowedStudios,requireStudio,requireTesterActor};
+function requireTesterSession(session, env = process.env) {
+  if (!testMode(env)) return;
+  const allowedLineId = String(env.STORED_VALUE_TESTER_LINE_USER_ID || "").trim();
+  if (!allowedLineId || !session || session.provisional || session.lineUserId !== allowedLineId) {
+    throw Object.assign(new Error("stored_value_test_access_denied"), { code: "stored_value_test_access_denied" });
+  }
+}
+module.exports={DEFAULT_STUDIO_ID,enabled,mutationsEnabled,testMode,requireEnabled,requireMutations,allowedStudios,requireStudio,requireTesterActor,requireTesterSession};

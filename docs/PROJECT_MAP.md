@@ -1,5 +1,8 @@
 # JLY Host System｜Project Map
 
+- 儲值會員卡測試模式需設定伺服器端 `STORED_VALUE_TESTER_LINE_USER_ID`。三個儲值 API 都會先比對既有簽章 Session 的 LINE 身分，並保留 Studio Owner 驗證。測試帳務及待辦寫入 `storedValueTestLedgers/kaiwei-private` 下的子集合。Rules 候選版拒絕瀏覽器讀寫整個測試子樹，正式發布前須驗證已部署的保護。
+- 凱崴測試模式的管理頁提供清除整個測試帳本。伺服器只接受固定測試根路徑及確認值；帳務交易和重置共用根文件協調，最多原子清除 400 筆，超過上限時拒絕。清除後須重新設定測試方案。
+
 ## 2026/12/19 JLY Studio 儲值會員卡 V1（凱崴私團首租戶，本地可驗收）
 - 儲值會員卡是 JLY 提供給既有 Studio 使用的共用能力，不是凱崴私團專屬核心，也不建立第二套 Studio／Person／LINE Identity。凱崴私團 `studioId=kaiwei-private` 是第一個方案設定與管理入口；每間工作室以自己的 `storedValuePrograms/{studioId}`、權限、永久會員編號、卡片、帳本及 Prepared View 隔離。
 - `services/stored-value/` 使用新台幣整數元；Person 終身卡唯一鍵、LINE Binding、會員編號、Operation、Transaction 及 Audit 文件鍵均納入 Studio scope。同一 Person 可在不同 Studio 各持有一張卡，但不得跨店讀取、扣款或共用餘額。永久會員編號前綴、首次購卡金額、首次入帳金額、折扣基點及尾數規則由各 Studio Program 設定，不寫死凱崴或九折。
@@ -2150,3 +2153,4 @@ matching
 
 - 玩家報名頁「查看車友」正式接回 `car.players[]`；公開模式可直接查看，`approved_only` 僅核准玩家可查看。
 - 移除舊車友名單 placeholder，並補 `playerName` 顯示相容。
+- 本地操作驗收可用 `npm run stored-value:local`，開啟 `http://127.0.0.1:8280`。`scripts/stored-value-local.js` 以 Emulator 資料和模擬登入操作原會員及店家頁面。

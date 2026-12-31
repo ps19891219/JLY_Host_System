@@ -8,6 +8,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "stored-value:local": "firebase emulators:exec --config firebase.stored-value-emulator.json --project demo-jly-stored-value --only firestore \"node scripts/stored-value-local.js\"",
     "test": "node --test tests/**/*.test.js",
     "test:stored-value": "npm run test:stored-value:unit",
     "test:stored-value:unit": "node --test tests/stored-value/access.test.js tests/stored-value/api-contract.test.js tests/stored-value/feature-flags.test.js tests/stored-value/model.test.js tests/stored-value/pages-contract.test.js tests/stored-value/rules-contract.test.js",

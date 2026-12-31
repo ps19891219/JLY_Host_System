@@ -3,12 +3,11 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require("@firebase/rules-unit-testing");
 const { collection, doc, getDoc, getDocs, setDoc } = require("firebase/firestore");
+const { assertEmulatorOnly } = require("../../services/stored-value/firestore-adapter");
 
 const projectId = process.env.GCLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID || "";
 const emulator = process.env.FIRESTORE_EMULATOR_HOST || "";
-if (!/^demo-jly-stored-value(?:-[a-z0-9-]+)?$/.test(projectId) || !emulator) {
-  throw new Error("stored_value_emulator_only: use demo-jly-stored-value project and Firestore Emulator");
-}
+assertEmulatorOnly();
 
 const STORED_VALUE_COLLECTIONS = [
   "storedValuePrograms", "storedValuePersonKeys", "storedValueCards", "storedValueTransactions",
@@ -46,6 +45,25 @@ test("compatibility rule keeps existing non-stored-value browser behavior unchan
     await assertSucceeds(setDoc(ref, { ok: true }));
     const snapshot = await assertSucceeds(getDoc(ref));
     assert.equal(snapshot.data().ok, true);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("signed-in and signed-out browsers cannot access the isolated mobile test ledger", async () => {
+  const env = await environment();
+  const path = "storedValueTestLedgers/kaiwei-private";
+  try {
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), path, "storedValueCards", "sample"), { balance: 10000 });
+    });
+    for (const context of [env.authenticatedContext("browser-user"), env.unauthenticatedContext()]) {
+      const db = context.firestore();
+      await assertFails(getDoc(doc(db, path, "storedValueCards", "sample")));
+      await assertFails(getDocs(collection(db, path, "storedValueTransactions")));
+      await assertFails(setDoc(doc(db, path, "storedValueDailyViews", "sample"), { debit: 500 }));
+      await assertFails(setDoc(doc(db, path), { lastMutation: "tampered" }));
+    }
   } finally {
     await env.cleanup();
   }

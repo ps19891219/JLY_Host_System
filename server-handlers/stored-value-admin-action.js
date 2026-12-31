@@ -2,7 +2,7 @@
 
 const { getFirestore } = require("../services/firebase/admin");
 const { readCookie, verifyMemberSession } = require("../services/line/member-session");
-const { createFirestoreAdapter } = require("../services/stored-value/firestore-adapter");
+const { createFirestoreAdapter, selectStoredValueLedger, resetStoredValueTestLedger } = require("../services/stored-value/firestore-adapter");
 const { resolveCanonicalPerson } = require("../services/play-history/access");
 const Flags = require("../services/stored-value/feature-flags");
 const Access = require("../services/stored-value/access");
@@ -18,6 +18,7 @@ const send = (res, status, body) => {
   res.end(JSON.stringify(body));
 };
 const permission = {
+  reset_test_ledger: "stored_value.adjust",
   configure_program: "stored_value.issue", issue: "stored_value.issue", credit: "stored_value.adjust",
   debit: "stored_value.charge", reverse: "stored_value.adjust", refund_topup: "stored_value.adjust",
   update_activation: "stored_value.issue", update_card_status: "stored_value.issue", approve_claim: "stored_value.issue", reject_claim: "stored_value.issue",
@@ -32,11 +33,18 @@ module.exports = async function storedValueAdminAction(req, res) {
     Flags.requireMutations();
     const session = verifyMemberSession(readCookie(req), txt(process.env.LINE_CHANNEL_SECRET));
     if (!session.valid || session.data.provisional || !txt(session.data.profileId)) return send(res, 401, { success: false, error: "formal_line_login_required" });
+    Flags.requireTesterSession(session.data);
     const body = req.body || {}, action = txt(body.action), required = permission[action], studioId = M.studioId(body.studioId);
     Flags.requireStudio(studioId);
     if (!required) return send(res, 400, { success: false, error: "stored_value_admin_action_invalid" });
     const db = getFirestore(), actor = Flags.requireTesterActor(await Access.authorize(db, studioId, session.data.profileId, required));
-    const adapter = createFirestoreAdapter(db), now = new Date().toISOString();
+    if (action === "reset_test_ledger") {
+      if (!Flags.testMode() || studioId !== "kaiwei-private" || body.confirmation !== "RESET_TEST_LEDGER") {
+        return send(res, 403, { success: false, error: "stored_value_test_reset_denied" });
+      }
+      return send(res, 200, { success: true, studioId, result: await resetStoredValueTestLedger(db) });
+    }
+    const adapter = createFirestoreAdapter(selectStoredValueLedger(db, Flags.testMode())), now = new Date().toISOString();
     let result;
     if (action === "configure_program") result = await Commands.configureProgram(adapter, { ...body, studioId, actor, now });
     if (action === "issue") {

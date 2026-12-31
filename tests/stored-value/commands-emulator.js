@@ -14,12 +14,77 @@ const OTHER_STUDIO_ID = "second-studio";
 const DISCOUNT_POLICY = "staff_confirmed_manual_amount";
 
 assertEmulatorOnly();
-const app = admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT }, `stored-value-test-${process.pid}`);
+const app = admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT });
 const db = app.firestore();
 const adapter = createFirestoreAdapter(db);
 const actor = { studioId: STUDIO_ID, personId: "staff-test", active: true, permissions: ["stored_value.issue", "stored_value.adjust", "stored_value.charge"] };
 const otherActor = { ...actor, studioId: OTHER_STUDIO_ID };
 const now = "2026-12-05T00:00:00Z";
+
+test("test ledger writes stay under the test root, including pending action views", async () => {
+  const { selectStoredValueLedger, resetStoredValueTestLedger } = require("../../services/stored-value/firestore-adapter");
+  const isolated = createFirestoreAdapter(selectStoredValueLedger(db, true));
+  for (const name of ["storedValueCards", "storedValueTransactions", "pendingActionStudioViews"]) {
+    const document = `${name}/isolation-test`;
+    await isolated.transact(tx => tx.create(document, { marker: "test" }));
+    assert.equal((await db.doc(document).get()).exists, false);
+    assert.equal((await db.doc(`storedValueTestLedgers/kaiwei-private/${document}`).get()).get("marker"), "test");
+  }
+  const liveCard = db.doc("storedValueCards/reset-protection-sentinel");
+  await liveCard.set({ balance: 3700 });
+  assert.deepEqual(await resetStoredValueTestLedger(db), { deleted: 3 });
+  for (const name of ["storedValueCards", "storedValueTransactions", "pendingActionStudioViews"]) {
+    assert.equal((await db.doc(`storedValueTestLedgers/kaiwei-private/${name}/isolation-test`).get()).exists, false);
+  }
+  assert.equal((await liveCard.get()).get("balance"), 3700);
+  await liveCard.delete();
+});
+
+test("member and staff API handlers complete a claim, debit approval and reversal", async t => {
+  const { createMemberSession, COOKIE_NAME } = require("../../services/line/member-session");
+  const { membershipId } = require("../../services/stored-value/access");
+  const member = require("../../server-handlers/stored-value-member");
+  const staff = require("../../server-handlers/stored-value-admin-action");
+  const secret = "fake-session-secret-for-emulator-only";
+  const settings = { LINE_CHANNEL_SECRET: secret, STORED_VALUE_ENABLED: "true", STORED_VALUE_MUTATIONS_ENABLED: "true", STORED_VALUE_TEST_MODE: "false", STORED_VALUE_ALLOWED_STUDIOS: STUDIO_ID };
+  for (const [key, value] of Object.entries(settings)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const profileId = `api-owner-${process.pid}`;
+  const personId = `api-member-${process.pid}`;
+  const owner = { profileId, lineUserId: "U-emulator-owner" };
+  const customer = { lineUserId: "U-emulator-customer", provisional: true };
+  const call = async (handler, session, body, status = 200) => {
+    let result;
+    const res = { setHeader() {}, end(value) { result = JSON.parse(value); } };
+    const headers = session ? { cookie: `${COOKIE_NAME}=${createMemberSession(session, secret)}` } : {};
+    await handler({ method: body ? "POST" : "GET", headers, query: { studio: STUDIO_ID }, body: body && { ...body, studioId: STUDIO_ID } }, res);
+    assert.equal(res.statusCode, status, JSON.stringify(result));
+    return result;
+  };
+  const action = async (name, fields) => (await call(staff, owner, { ...fields, action: name, operationId: `api-${name}-${process.pid}` })).result;
+  await db.doc(`players/${personId}`).set({ displayName: "測試會員" });
+  await db.doc(`studioMemberships/${membershipId(STUDIO_ID, profileId)}`).set({ studioId: STUDIO_ID, personId: profileId, roles: ["owner"] });
+  await call(member, null, null, 401);
+  const card = await action("issue", { personId, activationScheduledAt: "2026-01-01T00:00:00Z" });
+  const { cardId, memberNumber } = card;
+  const credited = await action("credit", { cardId, type: "initial_credit", amount: 10000, paymentReference: "fake-api-payment" });
+  assert.equal(credited.balance, 10000);
+  const claim = await call(member, customer, { action: "claim", memberNumber, operationId: `api-claim-${process.pid}` });
+  const pending = await call(member, customer);
+  assert.equal(pending.state, "pending");
+  assert.equal(pending.card, undefined);
+  await action("approve_claim", { requestId: claim.id });
+  assert.equal((await call(member, customer)).card.balance, 10000);
+  const request = await call(member, customer, { action: "request_debit", cardId, operationId: `api-request-${process.pid}`, note: "測試消費" });
+  assert.equal((await call(member, customer)).card.balance, 10000);
+  const debit = await action("approve_debit_request", { requestId: request.id, amount: 900, originalPrice: 1000, workId: "api-test-work", discountPolicyId: DISCOUNT_POLICY });
+  assert.equal((await call(member, customer)).card.balance, 9100);
+  await action("reverse", { cardId, transactionId: debit.transactionId, reason: "測試沖正" });
+  assert.equal((await call(member, customer)).card.balance, 10000);
+});
 
 test.before(async () => {
   const configure = (studioId, currentActor, prefix, name) => Commands.configureProgram(adapter, {

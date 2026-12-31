@@ -9,14 +9,19 @@
 </head>
 <body><main class="wrap">
   <h1>💳 <span id="studioName">工作室</span>儲值會員卡</h1>
+  <section id="testControls" class="panel" hidden>
+    <strong>測試模式｜使用假餘額</strong>
+    <button id="resetTestLedger" class="danger">清除全部測試資料</button>
+  </section>
   <p class="muted">每間工作室使用獨立方案與帳本；頁面只讀 Prepared View，所有金額操作由伺服器重新驗證該工作室店員權限。</p>
-  <section class="panel"><h2>儲值卡方案設定</h2><div class="grid">
+  <section class="panel"><h2>會員卡名單</h2><button id="refreshCards" class="gray">重新整理</button><div id="cardList" class="cards"></div></section>
+  <details class="panel"><summary>儲值卡方案設定</summary><div class="grid">
     <input id="programName" maxlength="100" placeholder="方案名稱"><input id="programPrefix" maxlength="8" placeholder="會員編號前綴，例如 KW">
     <input id="purchasePrice" type="number" step="1" placeholder="首次購卡金額（整數元）"><input id="initialCredit" type="number" step="1" placeholder="首次入帳金額（整數元）">
     <input id="discountBasisPoints" type="number" step="1" min="0" max="10000" placeholder="折扣基點，例如九折為 9000"><input id="discountRoundingPolicy" maxlength="80" placeholder="尾數規則代碼">
     <select id="businessRulesStatus"><option value="pending_confirmation">營業規則待確認</option><option value="confirmed">營業規則已確認</option></select>
     <select id="programStatus"><option value="draft">草稿／不可交易</option><option value="active">啟用</option><option value="suspended">暫停</option></select>
-  </div><p class="muted">正式啟用前必須確認折扣尾數、退款、預付卡法規及個資規則。開出第一張卡後，金額與會員編號規則會鎖定。</p><button id="saveProgram">儲存方案設定</button></section>
+  </div><p class="muted">正式啟用前必須確認折扣尾數、退款、預付卡法規及個資規則。開出第一張卡後，金額與會員編號規則會鎖定。</p><button id="saveProgram">儲存方案設定</button></details>
   <section class="panel"><h2>待審核</h2><button id="refreshPending" class="gray">重新整理</button><div id="pendingList" class="pending"></div></section>
   <section class="panel"><h2>建立終身會員卡</h2><div class="grid"><input id="personId" placeholder="正式 canonical Person ID"><input id="activation" type="datetime-local"><input id="purchased" type="date"></div><p class="muted">永久會員編號由工作室方案產生。建立卡片不會自動入帳。</p><button id="issue">建立會員卡</button></section>
   <section class="panel"><h2>調整開始使用時間</h2><div class="grid"><input id="activationCardId" placeholder="Card ID"><input id="activationUpdate" type="datetime-local"></div><p class="muted">付款、LINE 認領與開始使用時間彼此獨立；異動會留下 Audit。</p><button id="updateActivation">更新啟用時間</button></section>
@@ -26,8 +31,7 @@
   <section class="panel"><h2>沖正</h2><div class="grid"><input id="reverseCardId" placeholder="Card ID"><input id="transactionId" placeholder="原扣款 Operation ID"><input id="reverseReason" placeholder="沖正原因"></div><button id="reverse" class="danger">建立反向交易</button></section>
   <section class="panel"><h2>續儲退款</h2><div class="grid"><input id="refundCardId" placeholder="Card ID"><input id="topupTransactionId" placeholder="原續儲 Operation ID"><input id="refundReason" placeholder="退款原因"></div><button id="refundTopup" class="danger">建立退款扣項</button></section>
   <section class="panel"><h2>每日對帳</h2><input id="dailyDate" type="date"><button id="loadDaily" class="gray">查詢</button><div id="daily" class="summary"></div></section>
-  <section class="panel"><h2>會員卡名單</h2><button id="refreshCards" class="gray">重新整理</button><div id="cardList" class="cards"></div></section>
-  <p id="result" class="muted"></p><button id="backToStudio" class="gray">返回工作室</button>
+  <p id="result" class="muted" role="status"></p><button id="backToStudio" class="gray">返回工作室</button>
 </main>
 <script>
 (function(){
@@ -40,8 +44,35 @@
   async function send(body){const data=await request("/api/stored-value-admin-action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...body,studioId})});out.textContent="完成："+JSON.stringify(data.result);await Promise.all([loadProgram(),loadCards(),loadPending(),loadDaily()]);return data}
   const button=(label,handler,kind="")=>{const value=document.createElement("button");value.textContent=label;if(kind)value.className=kind;value.onclick=handler;return value};
   function fillProgram(program){currentProgram=program;const value=program||{name:"",memberNumberPrefix:"",purchasePrice:"",initialCredit:"",discountBasisPoints:""};byId("programName").value=value.name||"";byId("programPrefix").value=value.memberNumberPrefix||"";byId("purchasePrice").value=value.purchasePrice??"";byId("initialCredit").value=value.initialCredit??"";byId("discountBasisPoints").value=value.discountBasisPoints??"";byId("discountRoundingPolicy").value=value.discountRoundingPolicy||"";byId("businessRulesStatus").value=value.businessRulesStatus||"pending_confirmation";byId("programStatus").value=value.status||"draft";byId("studioName").textContent=(value.name||studioId)+"｜"}
-  async function loadProgram(){try{const data=await request(adminUrl("program"));fillProgram(data.program)}catch(error){out.textContent="讀取方案失敗："+error.message}}
-  async function loadCards(){try{const data=await request(adminUrl("cards",{limit:"25"})),target=byId("cardList");target.replaceChildren();data.items.forEach(card=>{const row=document.createElement("div"),actions=document.createElement("div");row.className="row";row.textContent=`${card.memberNumber}｜Person ${card.personId}｜餘額 NT$ ${Number(card.balance||0).toLocaleString("zh-TW")}｜${card.claimStatus||"unclaimed"}`;actions.className="actions";actions.append(button("交易明細",()=>loadCardTransactions(card.cardId,row).catch(error=>out.textContent="讀取交易失敗："+error.message),"gray"));row.append(actions);target.append(row)});if(!data.items.length)target.textContent="尚無會員卡。"}catch(error){out.textContent="讀取會員卡失敗："+error.message}}
+  async function loadProgram(){try{const data=await request(adminUrl("program"));fillProgram(data.program);byId("testControls").hidden=data.testMode!==true}catch(error){byId("testControls").hidden=true;out.textContent="讀取方案失敗："+error.message}}
+  function selectCard(card, field, focusField) {
+    byId(field).value = card.cardId;
+    byId(focusField).focus();
+  }
+  async function loadCards() {
+    try {
+      const data = await request(adminUrl("cards", { limit: "25" }));
+      const target = byId("cardList");
+      target.replaceChildren();
+      for (const card of data.items) {
+        const row = document.createElement("div");
+        const actions = document.createElement("div");
+        row.className = "row";
+        row.textContent = `${card.memberNumber}｜${card.holderName || card.personId}｜餘額 NT$ ${Number(card.balance || 0).toLocaleString("zh-TW")}`;
+        actions.className = "actions";
+        actions.append(
+          button("入帳／續儲", () => selectCard(card, "creditCardId", "creditType")),
+          button("扣款", () => selectCard(card, "debitCardId", "originalPrice")),
+          button("交易明細", () => loadCardTransactions(card.cardId, row).catch(error => out.textContent = "讀取交易失敗：" + error.message), "gray")
+        );
+        row.append(actions);
+        target.append(row);
+      }
+      if (!data.items.length) target.textContent = "尚無會員卡。";
+    } catch (error) {
+      out.textContent = "讀取會員卡失敗：" + error.message;
+    }
+  }
   async function loadCardTransactions(cardId,row){const data=await request(adminUrl("transactions",{limit:"25",cardId})),old=row.querySelector(".transaction-details");if(old)old.remove();const details=document.createElement("div");details.className="transaction-details muted";details.textContent=data.items.length?data.items.map(item=>`${item.createdAt}｜${item.type}｜NT$ ${Number(item.amount||0).toLocaleString("zh-TW")}｜餘額 ${Number(item.balanceAfter||0).toLocaleString("zh-TW")}｜操作 ${item.actorPersonId||"-"}`).join("\n"):"沒有交易紀錄";details.style.whiteSpace="pre-line";row.append(details)}
   async function review(action,detail){if(action.type==="stored_value_claim_review"){if(confirm(`核准 ${detail.memberNumber} 的 LINE 認領？`))return send({action:"approve_claim",requestId:action.id,operationId:op("approve-claim")});return}if(action.type==="stored_value_rebind_review"){if(confirm(`核准 ${detail.memberNumber} 更換 LINE 綁定？舊綁定將立即失效。`))return send({action:"approve_rebind",requestId:action.id,operationId:op("approve-rebind")});return}if(action.type==="stored_value_debit_review"){const originalPrice=Number(prompt("消費原價（整數元）","")),amount=Number(prompt("確認扣款金額（整數元）",""));if(!Number.isSafeInteger(originalPrice)||!Number.isSafeInteger(amount))throw new Error("請輸入整數金額");return send({action:"approve_debit_request",requestId:action.id,originalPrice,amount,workId:detail.note||"member-request",discountPolicyId:currentProgram&&currentProgram.discountRoundingPolicy||"staff_confirmed_manual_amount",operationId:op("approve-debit")})}const personId=prompt("核對後請輸入既有 canonical Person ID。核准本申請不會自動開卡或入帳。");if(personId)return send({action:"approve_member_application",requestId:action.id,personId,operationId:op("approve-application")})}
   async function reject(action){const reason=prompt("拒絕原因");if(!reason)return;const actionName=action.type==="stored_value_claim_review"?"reject_claim":action.type==="stored_value_rebind_review"?"reject_rebind":action.type==="stored_value_debit_review"?"reject_debit_request":"reject_member_application";return send({action:actionName,requestId:action.id,reason})}
@@ -51,8 +82,60 @@
   byId("issue").onclick=()=>send({action:"issue",personId:byId("personId").value,activationScheduledAt:iso(byId("activation").value),purchasedAt:byId("purchased").value?new Date(byId("purchased").value+"T00:00:00+08:00").toISOString():null,operationId:op("issue")}).catch(error=>out.textContent="失敗："+error.message);
   byId("updateActivation").onclick=()=>send({action:"update_activation",cardId:byId("activationCardId").value,activationScheduledAt:iso(byId("activationUpdate").value),operationId:op("activation")}).catch(error=>out.textContent="失敗："+error.message);
   byId("updateCardStatus").onclick=()=>{const action=byId("cardStatusAction").value,reason=byId("statusReason").value;if(!reason.trim()){out.textContent="請輸入狀態異動原因。";return}if(!confirm(action==="close"?"永久關閉後不可恢復，確定繼續？":"確定變更會員卡狀態？"))return;send({action:"update_card_status",cardId:byId("statusCardId").value,cardStatusAction:action,reason,operationId:op("card-status")}).catch(error=>out.textContent="失敗："+error.message)};
-  byId("credit").onclick=()=>{const type=byId("creditType").value,amount=type==="initial_credit"&&currentProgram?currentProgram.initialCredit:Number(byId("creditAmount").value);return send({action:"credit",cardId:byId("creditCardId").value,type,amount,paymentReference:byId("reference").value,operationId:op("credit")}).catch(error=>out.textContent="失敗："+error.message)};
-  byId("debit").onclick=()=>send({action:"debit",cardId:byId("debitCardId").value,originalPrice:Number(byId("originalPrice").value),amount:Number(byId("debitAmount").value),workId:byId("item").value,discountPolicyId:currentProgram&&currentProgram.discountRoundingPolicy||"staff_confirmed_manual_amount",operationId:op("debit")}).catch(error=>out.textContent="失敗："+error.message);
+  let moneyInFlight = false;
+  byId("resetTestLedger").onclick = async () => {
+    if (moneyInFlight || !confirm("清除全部測試卡、假交易、對帳資料及測試方案？")) return;
+    const control = byId("resetTestLedger");
+    control.disabled = true;
+    try {
+      await send({ action: "reset_test_ledger", confirmation: "RESET_TEST_LEDGER" });
+      for (const id of ["creditCardId", "debitCardId", "reverseCardId", "refundCardId", "activationCardId", "statusCardId"]) byId(id).value = "";
+      pendingOperations.clear();
+      out.textContent = "已清除測試資料。重新設定測試方案後可再次開卡。";
+    } catch (error) {
+      out.textContent = "無法清除測試資料：" + error.message;
+    } finally {
+      control.disabled = false;
+      out.scrollIntoView({ block: "nearest" });
+    }
+  };
+  const pendingOperations = new Map();
+  async function submitMoney(body) {
+    if (moneyInFlight) return;
+    if (!body.cardId.trim() || !Number.isSafeInteger(body.amount) || body.amount <= 0) {
+      out.textContent = "請選擇會員卡並輸入大於零的整數金額。";
+      return;
+    }
+    const verb = body.action === "debit" ? "扣款" : "入帳";
+    if (!confirm(`確認${verb} NT$ ${body.amount.toLocaleString("zh-TW")}？`)) return;
+    const key = JSON.stringify(body);
+    const operationId = pendingOperations.get(key) || op(body.action);
+    pendingOperations.set(key, operationId);
+    moneyInFlight = true;
+    const buttons = [byId("credit"), byId("debit")];
+    buttons.forEach(control => { control.disabled = true; });
+    try {
+      const data = await send({ ...body, operationId });
+      pendingOperations.delete(key);
+      out.textContent = `${verb}完成，餘額 NT$ ${Number(data.result.balance).toLocaleString("zh-TW")}。`;
+    } catch (error) {
+      out.textContent = `${verb}未確認：${error.message}。可用相同資料重試。`;
+    } finally {
+      moneyInFlight = false;
+      buttons.forEach(control => { control.disabled = false; });
+      out.scrollIntoView({ block: "nearest" });
+    }
+  }
+  byId("credit").onclick = () => {
+    const type = byId("creditType").value;
+    const amount = type === "initial_credit" && currentProgram ? currentProgram.initialCredit : Number(byId("creditAmount").value);
+    return submitMoney({ action: "credit", cardId: byId("creditCardId").value, type, amount, paymentReference: byId("reference").value });
+  };
+  byId("debit").onclick = () => submitMoney({
+    action: "debit", cardId: byId("debitCardId").value, originalPrice: Number(byId("originalPrice").value),
+    amount: Number(byId("debitAmount").value), workId: byId("item").value,
+    discountPolicyId: currentProgram?.discountRoundingPolicy || "staff_confirmed_manual_amount"
+  });
   byId("reverse").onclick=()=>send({action:"reverse",cardId:byId("reverseCardId").value,transactionId:byId("transactionId").value,reason:byId("reverseReason").value,operationId:op("reverse")}).catch(error=>out.textContent="失敗："+error.message);
   byId("refundTopup").onclick=()=>send({action:"refund_topup",cardId:byId("refundCardId").value,transactionId:byId("topupTransactionId").value,reason:byId("refundReason").value,operationId:op("refund")}).catch(error=>out.textContent="失敗："+error.message);
   byId("refreshCards").onclick=loadCards;byId("refreshPending").onclick=loadPending;byId("loadDaily").onclick=loadDaily;byId("backToStudio").onclick=()=>location.href="studio-detail.html?studio="+encodeURIComponent(studioId);

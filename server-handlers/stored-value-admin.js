@@ -1,6 +1,7 @@
 "use strict";
 
 const { getFirestore } = require("../services/firebase/admin");
+const { selectStoredValueLedger } = require("../services/stored-value/firestore-adapter");
 const { readCookie, verifyMemberSession } = require("../services/line/member-session");
 const Flags = require("../services/stored-value/feature-flags");
 const Access = require("../services/stored-value/access");
@@ -22,13 +23,15 @@ module.exports = async function storedValueAdmin(req, res) {
     Flags.requireEnabled();
     const session = verifyMemberSession(readCookie(req), txt(process.env.LINE_CHANNEL_SECRET));
     if (!session.valid || session.data.provisional || !txt(session.data.profileId)) return send(res, 401, { success: false, error: "formal_line_login_required" });
-    const query = req.query || {}, studioId = M.studioId(query.studio || query.studioId), db = getFirestore();
+    Flags.requireTesterSession(session.data);
+    const query = req.query || {}, studioId = M.studioId(query.studio || query.studioId), identityDb = getFirestore();
     Flags.requireStudio(studioId);
-    Flags.requireTesterActor(await Access.authorize(db, studioId, session.data.profileId, "stored_value.view"));
+    Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data.profileId, "stored_value.view"));
+    const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
     if (type === "program") {
       const snap = await db.collection("storedValuePrograms").doc(studioId).get();
-      return send(res, 200, { success: true, studioId, program: snap.exists ? Commands.programView(snap.data()) : null, readModel: "storedValuePrograms" });
+      return send(res, 200, { success: true, studioId, testMode: Flags.testMode(), program: snap.exists ? Commands.programView(snap.data()) : null, readModel: "storedValuePrograms" });
     }
     if (type === "cards") {
       let cards = db.collection("storedValueAdminViews").where("studioId", "==", studioId).orderBy("memberNumber").limit(limit);

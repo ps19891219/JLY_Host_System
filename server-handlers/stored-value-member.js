@@ -2,7 +2,7 @@
 
 const { getFirestore } = require("../services/firebase/admin");
 const { readCookie, verifyMemberSession } = require("../services/line/member-session");
-const { createFirestoreAdapter } = require("../services/stored-value/firestore-adapter");
+const { createFirestoreAdapter, selectStoredValueLedger } = require("../services/stored-value/firestore-adapter");
 const Flags = require("../services/stored-value/feature-flags");
 const Requests = require("../services/stored-value/requests");
 const RateLimit = require("../services/stored-value/rate-limit");
@@ -23,14 +23,16 @@ module.exports = async function storedValueMember(req, res) {
     Flags.requireEnabled();
     const session = verifyMemberSession(readCookie(req), txt(process.env.LINE_CHANNEL_SECRET));
     if (!session.valid) return send(res, 401, { success: false, error: "line_login_required" });
+    Flags.requireTesterSession(session.data);
     const body = req.body || {}, query = req.query || {};
     const studioId = M.studioId(req.method === "GET" ? (query.studio || query.studioId) : body.studioId);
     Flags.requireStudio(studioId);
-    const lineUserId = txt(session.data.lineUserId), db = getFirestore();
+    const lineUserId = txt(session.data.lineUserId), identityDb = getFirestore();
     if (Flags.testMode()) {
       if (session.data.provisional || !txt(session.data.profileId)) return send(res, 403, { success: false, error: "stored_value_test_access_denied" });
-      Flags.requireTesterActor(await Access.authorize(db, studioId, session.data.profileId, "stored_value.view"));
+      Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data.profileId, "stored_value.view"));
     }
+    const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const programSnap = await db.collection("storedValuePrograms").doc(studioId).get();
     const program = Commands.assertProgram(programSnap.exists ? programSnap.data() : null, studioId, { requireActive: true });
     const publicProgram = Commands.programView(program);

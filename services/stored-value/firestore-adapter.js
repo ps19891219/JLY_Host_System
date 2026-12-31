@@ -26,10 +26,47 @@ function createFirestoreAdapter(db) {
 }
 
 function assertEmulatorOnly(env = process.env) {
-  const projectId = String(env.GCLOUD_PROJECT || env.FIREBASE_PROJECT_ID || "");
-  if (!/^demo-jly-stored-value(?:-[a-z0-9-]+)?$/.test(projectId) || !env.FIRESTORE_EMULATOR_HOST) {
+  const projectIds = [env.GCLOUD_PROJECT, env.GOOGLE_CLOUD_PROJECT, env.FIREBASE_PROJECT_ID].filter(Boolean);
+  const host = String(env.FIRESTORE_EMULATOR_HOST || "");
+  if (!projectIds.length || new Set(projectIds).size !== 1 ||
+      !/^demo-jly-stored-value(?:-[a-z0-9-]+)?$/.test(projectIds[0]) ||
+      !/^(127\.0\.0\.1|localhost|\[::1\]):[1-9]\d{0,4}$/.test(host)) {
     throw new Error("stored_value_emulator_only");
   }
 }
 
-module.exports = { createFirestoreAdapter, assertEmulatorOnly };
+function selectStoredValueLedger(db, testMode) {
+  if (!testMode) return db;
+  const root = "storedValueTestLedgers/kaiwei-private";
+  return {
+    collection: name => db.collection(`${root}/${name}`),
+    doc: name => db.doc(`${root}/${name}`),
+    getAll: (...refs) => db.getAll(...refs),
+    runTransaction: handler => db.runTransaction(async tx => {
+      const control = db.doc(root);
+      await tx.get(control);
+      const result = await handler(tx);
+      tx.set(control, { lastMutation: new Date().toISOString() });
+      return result;
+    })
+  };
+}
+
+async function resetStoredValueTestLedger(db) {
+  const root = db.doc("storedValueTestLedgers/kaiwei-private");
+  return db.runTransaction(async tx => {
+    await tx.get(root);
+    const documents = [];
+    for (const collection of await root.listCollections()) {
+      const remaining = 400 - documents.length;
+      const snapshot = await tx.get(collection.limit(remaining + 1));
+      if (snapshot.size > remaining) throw new Error("stored_value_test_reset_limit");
+      documents.push(...snapshot.docs);
+    }
+    for (const document of documents) tx.delete(document.ref);
+    tx.delete(root);
+    return { deleted: documents.length };
+  });
+}
+
+module.exports = { createFirestoreAdapter, assertEmulatorOnly, selectStoredValueLedger, resetStoredValueTestLedger };

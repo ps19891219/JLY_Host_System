@@ -6,6 +6,7 @@ service cloud.firestore {
     // Every stored-value collection is server-only and denied to Firebase browser SDKs.
     function isStoredValueCollection(collection) {
       return collection in [
+        'storedValueTestLedgers',
         'storedValuePrograms',
         'storedValuePersonKeys',
         'storedValueCards',
