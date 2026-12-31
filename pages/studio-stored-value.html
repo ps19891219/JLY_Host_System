@@ -9,6 +9,8 @@
 </head>
 <body><main class="wrap">
   <h1>💳 <span id="studioName">工作室</span>儲值會員卡</h1>
+  <button id="staffLineLogin" hidden>使用 LINE 登入店員後台</button>
+  <p id="staffLoginStatus" role="status"></p>
   <section id="testControls" class="panel" hidden>
     <strong>測試模式｜使用假餘額</strong>
     <button id="resetTestLedger" class="danger">清除全部測試資料</button>
@@ -33,6 +35,7 @@
   <section class="panel"><h2>每日對帳</h2><input id="dailyDate" type="date"><button id="loadDaily" class="gray">查詢</button><div id="daily" class="summary"></div></section>
   <p id="result" class="muted" role="status"></p><button id="backToStudio" class="gray">返回工作室</button>
 </main>
+<script src="../js/line.js"></script>
 <script>
 (function(){
   const byId=id=>document.getElementById(id),out=byId("result"),params=new URLSearchParams(location.search),studioId=(params.get("studio")||"").trim().toLowerCase();
@@ -44,7 +47,29 @@
   async function send(body){const data=await request("/api/stored-value-admin-action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...body,studioId})});out.textContent="完成："+JSON.stringify(data.result);await Promise.all([loadProgram(),loadCards(),loadPending(),loadDaily()]);return data}
   const button=(label,handler,kind="")=>{const value=document.createElement("button");value.textContent=label;if(kind)value.className=kind;value.onclick=handler;return value};
   function fillProgram(program){currentProgram=program;const value=program||{name:"",memberNumberPrefix:"",purchasePrice:"",initialCredit:"",discountBasisPoints:""};byId("programName").value=value.name||"";byId("programPrefix").value=value.memberNumberPrefix||"";byId("purchasePrice").value=value.purchasePrice??"";byId("initialCredit").value=value.initialCredit??"";byId("discountBasisPoints").value=value.discountBasisPoints??"";byId("discountRoundingPolicy").value=value.discountRoundingPolicy||"";byId("businessRulesStatus").value=value.businessRulesStatus||"pending_confirmation";byId("programStatus").value=value.status||"draft";byId("studioName").textContent=(value.name||studioId)+"｜"}
-  async function loadProgram(){try{const data=await request(adminUrl("program"));fillProgram(data.program);byId("testControls").hidden=data.testMode!==true}catch(error){byId("testControls").hidden=true;out.textContent="讀取方案失敗："+error.message}}
+  async function loadProgram() {
+    const login = byId("staffLineLogin"), status = byId("staffLoginStatus");
+    try {
+      const data = await request(adminUrl("program"));
+      fillProgram(data.program);
+      byId("testControls").hidden = data.testMode !== true;
+      login.hidden = true;
+      status.textContent = "";
+      return true;
+    } catch (error) {
+      byId("testControls").hidden = true;
+      login.hidden = error.message !== "formal_line_login_required";
+      status.textContent = login.hidden ? "無法開啟會員卡後台：" + error.message : "請用有工作室權限的 LINE 帳號登入。";
+      return false;
+    }
+  }
+  byId("staffLineLogin").onclick = async () => {
+    try {
+      await window.JLYLineLogin.start({ returnPath: "/pages/studio-stored-value.html?studio=" + encodeURIComponent(studioId) });
+    } catch (error) {
+      byId("staffLoginStatus").textContent = "無法開始 LINE 登入：" + error.message;
+    }
+  };
   function selectCard(card, field, focusField) {
     byId(field).value = card.cardId;
     byId(focusField).focus();
@@ -139,6 +164,9 @@
   byId("reverse").onclick=()=>send({action:"reverse",cardId:byId("reverseCardId").value,transactionId:byId("transactionId").value,reason:byId("reverseReason").value,operationId:op("reverse")}).catch(error=>out.textContent="失敗："+error.message);
   byId("refundTopup").onclick=()=>send({action:"refund_topup",cardId:byId("refundCardId").value,transactionId:byId("topupTransactionId").value,reason:byId("refundReason").value,operationId:op("refund")}).catch(error=>out.textContent="失敗："+error.message);
   byId("refreshCards").onclick=loadCards;byId("refreshPending").onclick=loadPending;byId("loadDaily").onclick=loadDaily;byId("backToStudio").onclick=()=>location.href="studio-detail.html?studio="+encodeURIComponent(studioId);
-  byId("dailyDate").value=new Date().toISOString().slice(0,10);Promise.all([loadProgram(),loadCards(),loadPending(),loadDaily()]);
+  byId("dailyDate").value = new Date().toISOString().slice(0, 10);
+  loadProgram().then(allowed => {
+    if (allowed) return Promise.all([loadCards(), loadPending(), loadDaily()]);
+  });
 })();
 </script></body></html>

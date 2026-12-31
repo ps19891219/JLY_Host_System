@@ -4,3 +4,10 @@ test("member card uses one Studio-scoped URL and unified API",()=>{const s=read(
 test("member card supports LINE login, application, claim, rebind and prepared transaction display",()=>{const s=read("pages/studio-member-card.html");assert.match(s,/JLYLineLogin\.start/);assert.match(s,/member_application/);assert.match(s,/action:'claim'/);assert.match(s,/action:'rebind'/);assert.match(s,/recentTransactions/);assert.match(s,/type:'transactions'/);assert.match(s,/official-asset-pending/);});
 test("admin page scopes every request and mutation to the selected Studio",()=>{const s=read("pages/studio-stored-value.html");assert.match(s,/\/api\/stored-value-admin-action/);assert.match(s,/studioId/);assert.match(s,/configure_program/);assert.match(s,/approve_claim/);assert.match(s,/approve_debit_request/);assert.match(s,/action:"reverse"/);assert.match(s,/adminUrl\("daily"/);assert.doesNotMatch(s,/firebase\.firestore|\.collection\(/);assert.doesNotMatch(s,/凱崴私團|kaiwei-private|memberNumberPrefix:"KW"/);});
 test("admin page includes payment references and guarded card status controls",()=>{const s=read("pages/studio-stored-value.html");assert.match(s,/id="reference"/);assert.match(s,/update_card_status/);assert.match(s,/永久關閉後不可恢復/);});
+test("staff direct link offers LINE login and returns to the same Studio ledger", () => {
+  const page = read("pages/studio-stored-value.html");
+  assert.match(page, /id="staffLineLogin" hidden/);
+  assert.match(page, /error\.message !== "formal_line_login_required"/);
+  assert.match(page, /JLYLineLogin\.start\(\{ returnPath: "\/pages\/studio-stored-value\.html\?studio=" \+ encodeURIComponent\(studioId\)/);
+  assert.match(page, /loadProgram\(\)\.then\(allowed => \{\s*if \(allowed\) return Promise\.all/);
+});
