@@ -23,7 +23,18 @@
           const button = document.createElement("button");
           button.type = "button";
           button.className = "gray";
-          button.textContent = `${item.readAt ? "" : "未讀｜"}${labels[item.type] || "會員卡通知"}｜${new Date(item.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}`;
+          const date = new Date(item.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
+          const title = `${item.readAt ? "" : "未讀 · "}${labels[item.type] || "會員卡通知"}`;
+          if (panel.tagName === "SECTION") {
+            button.classList.add("notification-item");
+            const heading = document.createElement("strong");
+            const timestamp = document.createElement("small");
+            heading.textContent = title;
+            timestamp.textContent = date;
+            button.append(heading, timestamp);
+          } else {
+            button.textContent = `${title}｜${date}`;
+          }
           button.onclick = async () => {
             button.disabled = true;
             try {
