@@ -12,6 +12,33 @@ function response() {
   };
 }
 
+test("stored-value LINE entry recovers verified identities and only the player entry allows first-time sessions", async () => {
+  for (const [purpose, allowFirst, page] of [
+    ["stored_value_member_card", true, "studio-member-card"],
+    ["stored_value_staff", false, "studio-stored-value"]
+  ]) {
+    const returnPath = `/pages/${page}.html?studio=kaiwei-private`;
+    const handler = createHandler({
+      stateSecret: "test-secret",
+      verifyLoginState: () => ({ valid: true, data: { purpose, returnPath, playerProfileId: "browser-profile", identityId: "browser-identity" } }),
+      exchangeAuthorizationCode: async () => "test-token",
+      fetchLineProfile: async () => ({ userId: "U-verified", displayName: "測試玩家" }),
+      linkPlayerProfile: async (profileId, identityId, line, options) => {
+        assert.equal(profileId, "");
+        assert.equal(identityId, "");
+        assert.equal(line.userId, "U-verified");
+        assert.equal(options.allowVerifiedFirstLink, allowFirst);
+        assert.equal(options.recoverExistingLinkedProfile, true);
+        return { profileId: "verified-profile", provisional: allowFirst };
+      }
+    });
+    const res = response();
+    await handler({ method: "POST", body: { code: "test-code" } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.returnPath, returnPath);
+  }
+});
+
 test("LINE login verifies identity and links the current member", async function () {
   let linked = null;
   const handler = createHandler({

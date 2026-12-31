@@ -71,6 +71,7 @@ function memberNumberPrefix(value) {
 
 function memberNumber(value, expectedPrefix = null) {
   const number = String(value || "").trim().toUpperCase();
+  if (/^\d{6}$/.test(number) && number !== "000000") return number;
   if (!/^[A-Z0-9]{2,8}-(?:[0-9]{3,12}|[A-Z2-9]{6,12})$/.test(number)) fail("stored_value_member_number_invalid");
   if (expectedPrefix && !number.startsWith(`${memberNumberPrefix(expectedPrefix)}-`)) fail("stored_value_member_number_prefix_mismatch");
   return number;
@@ -108,7 +109,7 @@ function isEffective(card, now, expectedStudioId = null) {
 }
 
 function computeBalance(balance, type, amount) {
-  money(balance); money(amount, { positive: true });
+  money(balance); money(amount, { positive: type !== "legacy_opening_balance" });
   const sign = CREDIT.has(type) ? 1 : DEBIT.has(type) ? -1 : 0;
   if (!sign) fail("stored_value_type_invalid");
   const next = balance + sign * amount;
@@ -117,8 +118,15 @@ function computeBalance(balance, type, amount) {
   return next;
 }
 
+function exactDiscountAmount(originalPrice, discountBasisPoints) {
+  const price = money(originalPrice, { positive: true });
+  const rate = basisPoints(discountBasisPoints);
+  const product = BigInt(price) * BigInt(rate);
+  return product % 10000n === 0n ? Number(product / 10000n) : null;
+}
+
 module.exports = {
   CREDIT, DEBIT, fail, studioId, money, basisPoints, personKey, lineKey, operationKey, transactionKey,
   memberNumberKey, auditKey, memberNumberPrefix, memberNumber, generateMemberNumber, validateOperationId,
-  isoDate, isEffective, computeBalance
+  isoDate, isEffective, computeBalance, exactDiscountAmount
 };

@@ -32,7 +32,9 @@ function safePurpose(value) {
     "work_schedule_staff_entry",
     "studio_matching_vote",
     "car_repair_entry",
-    "play_history_view"
+    "play_history_view",
+    "stored_value_member_card",
+    "stored_value_staff"
   ].includes(purpose)
     ? purpose
     : "";

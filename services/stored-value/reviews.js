@@ -1,6 +1,7 @@
 "use strict";
 
 const M = require("./model");
+const Notifications = require("./notifications");
 const Commands = require("./commands");
 
 const path = (collection, id) => `${collection}/${String(id)}`;
@@ -45,8 +46,9 @@ async function approveClaim(db, { studioId, requestId, operationId, actor, now }
     const nextCard = { ...card, claimStatus: "claimed", claimedLineUserId: request.lineUserId, claimedAt: now, claimedBy: actor.personId, updatedAt: now, version: (card.version || 0) + 1 };
     tx.set(path("storedValueCards", card.cardId), nextCard);
     tx.set(path("storedValueCardViews", card.cardId), Commands.view(nextCard));
-    tx.set(path("storedValueAdminViews", card.cardId), Commands.view(nextCard));
+    tx.set(path("storedValueAdminViews", card.cardId), Commands.adminCardView(nextCard));
     tx.set(bindingPath, { studioId: scope, lineKey: M.lineKey(scope, request.lineUserId), lineUserId: request.lineUserId, personId: card.personId, cardId: card.cardId, status: "active", approvedAt: now, approvedBy: actor.personId });
+    Notifications.enqueue(tx, { studioId: scope, eventId: requestId, type: "claim_completed", targetId: requestId, now, lineUserId: request.lineUserId });
     tx.set(requestPath, { ...request, status: "approved", approvedAt: now, approvedBy: actor.personId, operationId: rawOperationId });
     tx.set(path("pendingActions", requestId), resolvedAction(action, "accepted", actor, now));
     tx.set(path("pendingActionStudioViews", scope), withoutPending(pending, requestId, now, scope));
@@ -67,7 +69,12 @@ async function approveDebitRequest(db, { studioId, requestId, operationId, actor
     if (!request || request.studioId !== scope || !action || action.responsibleStudioId !== scope) M.fail("stored_value_debit_request_missing");
     if (request.status === "approved") return { cardId: request.cardId, transactionId: request.transactionId, balance: request.balanceAfter, status: "approved", idempotent: true };
     if (request.status !== "pending") M.fail("stored_value_debit_request_not_pending");
-    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId });
+    if (request.originalPrice != null) {
+      originalPrice = request.originalPrice;
+      workId = request.note;
+      amount = request.quotedAmount ?? amount;
+    }
+    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId, calculateDiscount: request.originalPrice != null });
     tx.set(requestPath, { ...request, status: "approved", approvedAt: now, approvedBy: actor.personId, operationId: rawOperationId, transactionId: result.transactionId, amount, originalPrice, balanceAfter: result.balance });
     tx.set(path("pendingActions", requestId), resolvedAction(action, "accepted", actor, now));
     tx.set(path("pendingActionStudioViews", scope), withoutPending(pending, requestId, now, scope));
@@ -97,7 +104,7 @@ async function approveRebind(db, { studioId, requestId, operationId, actor, now 
     const previousLineUserId = card.claimedLineUserId, nextCard = { ...card, claimedLineUserId: request.newLineUserId, updatedAt: now, version: (card.version || 0) + 1 };
     tx.set(path("storedValueCards", card.cardId), nextCard);
     tx.set(path("storedValueCardViews", card.cardId), Commands.view(nextCard));
-    tx.set(path("storedValueAdminViews", card.cardId), Commands.view(nextCard));
+    tx.set(path("storedValueAdminViews", card.cardId), Commands.adminCardView(nextCard));
     tx.set(oldBindingPath, { ...oldBinding, status: "superseded", supersededAt: now, supersededBy: actor.personId, replacementRequestId: requestId });
     tx.set(newBindingPath, { ...newBinding, status: "active", personId: card.personId, approvedAt: now, approvedBy: actor.personId });
     tx.set(requestPath, { ...request, status: "approved", previousLineUserId, approvedAt: now, approvedBy: actor.personId, operationId: rawOperationId });
@@ -117,7 +124,7 @@ async function approveMemberApplication(db, { studioId, requestId, personId, ope
     const [request, action, pending, operation] = await Promise.all([
       tx.get(requestPath), tx.get(path("pendingActions", requestId)), tx.get(path("pendingActionStudioViews", scope)), tx.get(operationPath)
     ]);
-    if (!request || request.studioId !== scope || !action || action.responsibleStudioId !== scope) M.fail("stored_value_member_application_missing");
+    if (!request || request.kind || request.studioId !== scope || !action || action.responsibleStudioId !== scope) M.fail("stored_value_member_application_missing");
     if (request.status === "approved") return { id: requestId, personId: request.personId, status: "approved", idempotent: true };
     if (request.status !== "pending") M.fail("stored_value_member_application_not_pending");
     if (operation) M.fail("stored_value_operation_conflict");
@@ -130,8 +137,75 @@ async function approveMemberApplication(db, { studioId, requestId, personId, ope
   });
 }
 
+async function approvePurchase(db, { studioId, requestId, personId, personAliases, createPerson = false, number, operationId, actor, now, paymentReference }) {
+  const scope = requireActor(actor, "stored_value.issue", studioId);
+  requireActor(actor, "stored_value.adjust", scope);
+  return db.transact(async tx => {
+    const requestPath = path("storedValueMemberApplications", requestId);
+    const actionPath = path("pendingActions", requestId);
+    const pendingPath = path("pendingActionStudioViews", scope);
+    const [request, action, pending] = await Promise.all([tx.get(requestPath), tx.get(actionPath), tx.get(pendingPath)]);
+    if (request?.kind !== "purchase" || request.studioId !== scope ||
+        action?.type !== "stored_value_member_application_review" || action.responsibleStudioId !== scope) M.fail("stored_value_member_application_missing");
+    if (request.status === "approved") return { ...request.result, status: "approved", idempotent: true };
+    if (request.status !== "pending") M.fail("stored_value_member_application_not_pending");
+    const lineUserId = txt(request.lineUserId);
+    if (!lineUserId) M.fail("stored_value_line_identity_required");
+    const binding = await tx.get(path("storedValueLineBindings", M.lineKey(scope, lineUserId)));
+    if (binding) M.fail("stored_value_line_already_bound");
+    let newPerson = null;
+    if (createPerson === true) {
+      if (personId || request.verifiedProfileId) M.fail("stored_value_purchase_identity_mismatch");
+      const name = txt(request.name);
+      const matches = await Promise.all([
+        tx.findPlayers("lineUserId", lineUserId), tx.findPlayers("lineIdentityId", lineUserId),
+        ...["displayName", "playerName", "nickname"].map(field => tx.findPlayers(field, name))
+      ]);
+      if (matches.some(rows => rows.length)) M.fail("stored_value_person_match_exists");
+      personId = `sv_${M.lineKey(scope, lineUserId)}`;
+      if (await tx.get(path("players", personId))) M.fail("stored_value_person_match_exists");
+      personAliases = [];
+      newPerson = { displayName: name, playerName: name, nickname: name, roles: [],
+        identityStatus: "guest", source: "stored_value_staff", createdAt: now, updatedAt: now };
+    }
+    if (request.verifiedProfileId && ![personId, ...(personAliases || [])].includes(request.verifiedProfileId)) M.fail("stored_value_purchase_identity_mismatch");
+    const result = await Commands.issueCardInTransaction(tx, {
+      studioId: scope, personId, personAliases, holderName: request.name, number, operationId, actor, now,
+      activationScheduledAt: now, purchasedAt: now, opening: { type: "initial_credit", amount: 10000, paymentReference }
+    }, { requestId, lineUserId });
+    if (newPerson && !result.idempotent) tx.create(path("players", personId), newPerson);
+    tx.set(requestPath, { ...request, status: "approved", personId, approvedAt: now, approvedBy: actor.personId, result });
+    tx.set(actionPath, resolvedAction(action, "accepted", actor, now));
+    tx.set(pendingPath, withoutPending(pending, requestId, now, scope));
+    return { ...result, status: "approved" };
+  });
+}
+
+async function approveTopupRequest(db, { studioId, requestId, operationId, actor, now }) {
+  const scope = requireActor(actor, "stored_value.adjust", studioId);
+  M.isoDate(now);
+  return db.transact(async tx => {
+    const requestPath = path("storedValueMemberApplications", requestId);
+    const actionPath = path("pendingActions", requestId);
+    const pendingPath = path("pendingActionStudioViews", scope);
+    const [request, action, pending] = await Promise.all([tx.get(requestPath), tx.get(actionPath), tx.get(pendingPath)]);
+    if (request?.kind !== "topup" || request.studioId !== scope ||
+        action?.type !== "stored_value_topup_review" || action.responsibleStudioId !== scope) M.fail("stored_value_review_request_missing");
+    if (request.status === "approved") return { ...request.result, status: "approved", idempotent: true };
+    if (request.status !== "pending") M.fail("stored_value_review_request_not_pending");
+    const result = await Commands.postCreditInTransaction(tx, {
+      studioId: scope, cardId: request.cardId, operationId, actor, now, type: "topup_credit",
+      amount: request.amount, paymentReference: `儲值申請 ${requestId}${request.paymentSuffix ? `｜末五碼 ${request.paymentSuffix}` : ""}`
+    });
+    tx.set(requestPath, { ...request, status: "approved", approvedBy: actor.personId, approvedAt: now, result });
+    tx.set(actionPath, resolvedAction(action, "accepted", actor, now));
+    tx.set(pendingPath, withoutPending(pending, requestId, now, scope));
+    return { ...result, status: "approved" };
+  });
+}
+
 async function rejectRequest(db, { studioId, kind, requestId, actor, now, reason }) {
-  const permission = kind === "debit" ? "stored_value.charge" : "stored_value.issue";
+  const permission = kind === "debit" ? "stored_value.charge" : kind === "topup" ? "stored_value.adjust" : "stored_value.issue";
   const scope = requireActor(actor, permission, studioId);
   M.isoDate(now);
   const collection = kind === "debit" ? "storedValueDebitRequests" : kind === "claim" ? "storedValueClaimRequests" : kind === "rebind" ? "storedValueRebindRequests" : "storedValueMemberApplications";
@@ -141,6 +215,7 @@ async function rejectRequest(db, { studioId, kind, requestId, actor, now, reason
       tx.get(requestPath), tx.get(path("pendingActions", requestId)), tx.get(path("pendingActionStudioViews", scope))
     ]);
     if (!request || request.studioId !== scope || !action || action.responsibleStudioId !== scope) M.fail("stored_value_review_request_missing");
+    if ((kind === "topup") !== (request.kind === "topup")) M.fail("stored_value_review_request_missing");
     if (request.status === "rejected") return { id: requestId, status: "rejected", idempotent: true };
     if (request.status !== "pending") M.fail("stored_value_review_request_not_pending");
     const normalizedReason = txt(reason);
@@ -149,6 +224,7 @@ async function rejectRequest(db, { studioId, kind, requestId, actor, now, reason
     const bindingPath = bindingLineUserId ? path("storedValueLineBindings", M.lineKey(scope, bindingLineUserId)) : null;
     const binding = bindingPath ? await tx.get(bindingPath) : null;
     tx.set(requestPath, { ...request, status: "rejected", rejectedAt: now, rejectedBy: actor.personId, rejectionReason: normalizedReason });
+    if (request.lineUserId) Notifications.enqueue(tx, { studioId: scope, eventId: requestId, type: "request_rejected", targetId: requestId, now, lineUserId: request.lineUserId });
     if (binding && binding.studioId === scope && binding.requestId === requestId) tx.set(bindingPath, { ...binding, status: "rejected", rejectedAt: now, rejectedBy: actor.personId });
     tx.set(path("pendingActions", requestId), resolvedAction(action, "rejected", actor, now));
     tx.set(path("pendingActionStudioViews", scope), withoutPending(pending, requestId, now, scope));
@@ -156,4 +232,4 @@ async function rejectRequest(db, { studioId, kind, requestId, actor, now, reason
   });
 }
 
-module.exports = { approveClaim, approveDebitRequest, approveRebind, approveMemberApplication, rejectRequest };
+module.exports = { approveClaim, approveDebitRequest, approveRebind, approveMemberApplication, approvePurchase, approveTopupRequest, rejectRequest };

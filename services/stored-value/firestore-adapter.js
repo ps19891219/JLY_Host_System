@@ -17,6 +17,14 @@ function createFirestoreAdapter(db) {
             const snap = await native.get(ref(documentPath));
             return snap.exists ? { id: snap.id, ...snap.data() } : null;
           },
+          async findPlayers(field, value) {
+            if (wrote) throw new Error("stored_value_transaction_read_after_write");
+            if (!["lineUserId", "lineIdentityId", "displayName", "playerName", "nickname"].includes(field)) {
+              throw new Error("stored_value_person_lookup_invalid");
+            }
+            const snapshot = await native.get(db.collection("players").where(field, "==", value).limit(5));
+            return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+          },
           create(documentPath, data) { wrote = true; native.create(ref(documentPath), data); },
           set(documentPath, data) { wrote = true; native.set(ref(documentPath), data); }
         });

@@ -9,6 +9,7 @@ const Access = require("../services/stored-value/access");
 const Commands = require("../services/stored-value/commands");
 const Reviews = require("../services/stored-value/reviews");
 const M = require("../services/stored-value/model");
+const Notifications = require("../services/stored-value/notifications");
 
 const txt = value => String(value == null ? "" : value).trim();
 const send = (res, status, body) => {
@@ -18,6 +19,10 @@ const send = (res, status, body) => {
   res.end(JSON.stringify(body));
 };
 const permission = {
+  read_notification: "stored_value.view",
+  approve_purchase: "stored_value.issue",
+  approve_topup_request: "stored_value.adjust",
+  reject_topup_request: "stored_value.adjust",
   reset_test_ledger: "stored_value.adjust",
   configure_program: "stored_value.issue", issue: "stored_value.issue", credit: "stored_value.adjust",
   debit: "stored_value.charge", reverse: "stored_value.adjust", refund_topup: "stored_value.adjust",
@@ -45,14 +50,23 @@ module.exports = async function storedValueAdminAction(req, res) {
       return send(res, 200, { success: true, studioId, result: await resetStoredValueTestLedger(db) });
     }
     const adapter = createFirestoreAdapter(selectStoredValueLedger(db, Flags.testMode())), now = new Date().toISOString();
+    if (action === "read_notification") {
+      return send(res, 200, { success: true, result: await Notifications.markRead(selectStoredValueLedger(db, Flags.testMode()), studioId, null, body.id, now) });
+    }
     let result;
     if (action === "configure_program") result = await Commands.configureProgram(adapter, { ...body, studioId, actor, now });
     if (action === "issue") {
-      const person = await resolveCanonicalPerson(db, body.personId), profile = person.profile || {};
-      result = await Commands.issueCard(adapter, { ...body, studioId, personId: person.id, personAliases: person.aliases, holderName: txt(profile.displayName || profile.nickname || profile.playerName || profile.lineDisplayName), actor, now });
+      if (body.createPerson === true && !txt(body.personId)) {
+        result = await Commands.issueCardForNewPerson(adapter, { ...body, studioId, holderName: body.name, actor, now });
+      } else {
+        const person = await resolveCanonicalPerson(db, body.personId), profile = person.profile || {};
+        result = await Commands.issueCard(adapter, { ...body, studioId, personId: person.id, personAliases: person.aliases, holderName: txt(profile.displayName || profile.nickname || profile.playerName || profile.lineDisplayName), actor, now });
+      }
     }
     if (action === "credit") result = await Commands.postCredit(adapter, { ...body, studioId, actor, now });
-    if (action === "debit") result = await Commands.executeStoredValueDebit(adapter, { ...body, studioId, actor, now });
+    if (action === "approve_topup_request") result = await Reviews.approveTopupRequest(adapter, { ...body, studioId, actor, now });
+    if (action === "reject_topup_request") result = await Reviews.rejectRequest(adapter, { ...body, studioId, kind: "topup", actor, now });
+    if (action === "debit") result = await Commands.executeStoredValueDebit(adapter, { ...body, studioId, actor, now, calculateDiscount: true });
     if (action === "reverse") result = await Commands.reversePurchase(adapter, { ...body, studioId, actor, now });
     if (action === "refund_topup") result = await Commands.refundTopup(adapter, { ...body, studioId, actor, now });
     if (action === "update_activation") result = await Commands.updateActivation(adapter, { ...body, studioId, actor, now });
@@ -64,6 +78,14 @@ module.exports = async function storedValueAdminAction(req, res) {
     if (action === "approve_member_application") {
       const person = await resolveCanonicalPerson(db, body.personId);
       result = await Reviews.approveMemberApplication(adapter, { ...body, studioId, personId: person.id, actor, now });
+    }
+    if (action === "approve_purchase") {
+      const createPerson = body.createPerson === true;
+      const person = createPerson ? null : await resolveCanonicalPerson(db, body.personId);
+      result = await Reviews.approvePurchase(adapter, {
+        studioId, actor, now, createPerson, personId: person?.id, personAliases: person?.aliases,
+        requestId: body.requestId, number: body.number, operationId: body.operationId, paymentReference: body.paymentReference
+      });
     }
     if (action === "approve_debit_request") result = await Reviews.approveDebitRequest(adapter, { ...body, studioId, actor, now });
     if (action === "reject_debit_request") result = await Reviews.rejectRequest(adapter, { ...body, studioId, kind: "debit", actor, now });

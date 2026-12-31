@@ -9,6 +9,7 @@ const RateLimit = require("../services/stored-value/rate-limit");
 const Commands = require("../services/stored-value/commands");
 const Access = require("../services/stored-value/access");
 const M = require("../services/stored-value/model");
+const Notifications = require("../services/stored-value/notifications");
 
 const txt = value => String(value == null ? "" : value).trim();
 const send = (res, status, body) => {
@@ -38,6 +39,29 @@ module.exports = async function storedValueMember(req, res) {
     const publicProgram = Commands.programView(program);
 
     if (req.method === "GET") {
+      if (txt(query.type) === "notifications") {
+        if (!lineUserId) M.fail("stored_value_line_identity_required");
+        return send(res, 200, { success: true, ...await Notifications.list(db, studioId, lineUserId) });
+      }
+      if (txt(query.type) === "requests") {
+        if (!lineUserId) M.fail("stored_value_line_identity_required");
+        const sources = [
+          ["storedValueClaimRequests", "claim"],
+          ["storedValueMemberApplications", "application"],
+          ["storedValueDebitRequests", "debit"]
+        ];
+        const rows = await Promise.all(sources.map(async ([name, fallback]) => {
+          const snapshot = await db.collection(name).where("studioId", "==", studioId)
+            .where("lineUserId", "==", lineUserId).orderBy("createdAt", "desc").limit(20).get();
+          return snapshot.docs.map(doc => {
+            const item = doc.data();
+            return { id: doc.id, kind: item.kind || fallback, status: item.status, createdAt: item.createdAt,
+              amount: item.amount ?? item.quotedAmount ?? null };
+          });
+        }));
+        const items = rows.flat().sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+        return send(res, 200, { success: true, studioId, items });
+      }
       const binding = await db.collection("storedValueLineBindings").doc(M.lineKey(studioId, lineUserId)).get();
       if (!binding.exists) return send(res, 200, { success: true, state: "unbound", studioId, program: publicProgram });
       const link = binding.data() || {};
@@ -62,11 +86,22 @@ module.exports = async function storedValueMember(req, res) {
     if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return send(res, 405, { success: false, error: "method_not_allowed" }); }
     Flags.requireMutations();
     const action = txt(body.action), adapter = createFirestoreAdapter(db), now = new Date().toISOString();
-    if (action === "claim") {
-      await RateLimit.consumeClaimAttempt(db, { studioId, lineUserId, now });
-      return send(res, 200, { success: true, studioId, ...await Requests.createClaimRequest(adapter, { studioId, lineUserId, memberNumber: body.memberNumber, operationId: body.operationId, now, displayName: session.data.displayName }) });
+    if (action === "read_notification") {
+      if (!lineUserId) M.fail("stored_value_line_identity_required");
+      return send(res, 200, { success: true, ...await Notifications.markRead(db, studioId, lineUserId, body.id, now) });
     }
-    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, note: body.note }) });
+    if (action === "request_purchase") return send(res, 200, { success: true, studioId, ...await Requests.createMemberApplication(adapter, {
+      studioId, lineUserId, operationId: body.operationId, now, name: body.name, contact: body.contact,
+      note: body.note, purchase: true, verifiedProfileId: session.data.provisional ? "" : session.data.profileId
+    }) });
+    if (action === "request_topup") return send(res, 200, { success: true, studioId, ...await Requests.createTopupRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, amount: body.amount, paymentSuffix: body.paymentSuffix }) });
+    if (action === "claim") {
+      const claimedName = txt(body.claimedName);
+      if (!claimedName || claimedName.length > 80) M.fail("stored_value_applicant_name_invalid");
+      await RateLimit.consumeClaimAttempt(db, { studioId, lineUserId, now });
+      return send(res, 200, { success: true, studioId, ...await Requests.createClaimRequest(adapter, { studioId, lineUserId, memberNumber: body.memberNumber, operationId: body.operationId, now, displayName: session.data.displayName, claimedName }) });
+    }
+    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, note: body.note, originalPrice: body.originalPrice }) });
     if (action === "member_application") return send(res, 200, { success: true, studioId, ...await Requests.createMemberApplication(adapter, { studioId, lineUserId, operationId: body.operationId, now, name: body.name, contact: body.contact, note: body.note }) });
     if (action === "rebind") {
       await RateLimit.consumeClaimAttempt(db, { studioId, lineUserId, now });

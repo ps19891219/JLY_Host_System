@@ -2,6 +2,7 @@
 
 const { getFirestore } = require("../services/firebase/admin");
 const { selectStoredValueLedger } = require("../services/stored-value/firestore-adapter");
+const Notifications = require("../services/stored-value/notifications");
 const { readCookie, verifyMemberSession } = require("../services/line/member-session");
 const Flags = require("../services/stored-value/feature-flags");
 const Access = require("../services/stored-value/access");
@@ -29,24 +30,67 @@ module.exports = async function storedValueAdmin(req, res) {
     Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data.profileId, "stored_value.view"));
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
+    if (type === "notifications") return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
+    if (type === "issue_lookup") {
+      await Access.authorize(identityDb, studioId, session.data.profileId, "stored_value.issue");
+      const name = txt(query.name), number = txt(query.number);
+      if ((!name && !number) || name.length > 80) M.fail("stored_value_applicant_name_invalid");
+      const numberKey = number ? M.memberNumberKey(studioId, number) : null;
+      const snapshots = name ? await Promise.all(["displayName", "playerName", "nickname"].map(field =>
+        identityDb.collection("players").where(field, "==", name).limit(5).get())) : [];
+      const candidates = new Map();
+      for (const snap of snapshots) for (const person of snap.docs) {
+        const value = person.data();
+        candidates.set(person.id, { personId: person.id, name: txt(value.displayName || value.playerName || value.nickname) });
+      }
+      const index = numberKey ? await db.collection("storedValueMemberNumbers").doc(numberKey).get() : null;
+      return send(res, 200, { success: true, candidates: [...candidates.values()], numberTaken: index?.exists === true });
+    }
     if (type === "program") {
       const snap = await db.collection("storedValuePrograms").doc(studioId).get();
-      return send(res, 200, { success: true, studioId, testMode: Flags.testMode(), program: snap.exists ? Commands.programView(snap.data()) : null, readModel: "storedValuePrograms" });
+      return send(res, 200, { success: true, studioId, testMode: Flags.testMode(), program: snap.exists ? Commands.programView(snap.data(), { includeHiddenPayment: true }) : null, readModel: "storedValuePrograms" });
     }
     if (type === "cards") {
-      let cards = db.collection("storedValueAdminViews").where("studioId", "==", studioId).orderBy("memberNumber").limit(limit);
+      const term = Commands.normalizeMemberSearch(query.q);
+      if ([...term].length > 12) M.fail("stored_value_search_too_long");
+      let cards = db.collection("storedValueAdminViews").where("studioId", "==", studioId);
+      if (term) cards = cards.where("searchTokens", "array-contains", term);
+      cards = cards.orderBy("memberNumber").limit(limit);
       if (txt(query.after)) cards = cards.startAfter(txt(query.after));
-      const snap = await cards.get(), items = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const snap = await cards.get(), items = snap.docs.map(doc => {
+        const { searchTokens, ...card } = doc.data();
+        return { id: doc.id, ...card };
+      });
       return send(res, 200, { success: true, studioId, items, next: items.length === limit ? items[items.length - 1].memberNumber : null, readModel: "storedValueAdminViews" });
     }
     if (type === "pending") {
       const view = await db.collection("pendingActionStudioViews").doc(studioId).get();
-      const actions = (view.exists && Array.isArray(view.data().actions) ? view.data().actions : [])
-        .filter(row => row.responsibleStudioId === studioId && txt(row.type).startsWith("stored_value_")).slice(0, 25);
+      const pending = (view.exists && Array.isArray(view.data().actions) ? view.data().actions : [])
+        .filter(row => row.responsibleStudioId === studioId && row.status === "pending" && txt(row.type).startsWith("stored_value_"));
+      const cursor = txt(query.cursor), found = cursor ? pending.findIndex(row => row.id === cursor) : -1;
+      const actions = pending.slice(found + 1, found + 1 + limit);
       const refs = actions.map(row => row.source).filter(source => source && allowedSources.has(source.type) && txt(source.id)).map(source => db.collection(source.type).doc(source.id));
       const docs = refs.length ? await db.getAll(...refs) : [];
       const details = Object.fromEntries(docs.filter(doc => doc.exists && doc.data().studioId === studioId).map(doc => [doc.id, { id: doc.id, ...doc.data() }]));
-      return send(res, 200, { success: true, studioId, items: actions.map(action => ({ ...action, detail: details[action.id] || null })), readModel: "pendingActionStudioViews" });
+      return send(res, 200, { success: true, studioId, count: pending.length,
+        next: found + 1 + actions.length < pending.length ? actions.at(-1)?.id || null : null,
+        items: actions.map(action => ({ ...action, detail: details[action.id] || null })), readModel: "pendingActionStudioViews" });
+    }
+    if (type === "refund_quote") {
+      const cardId = txt(query.cardId), transactionId = txt(query.transactionId);
+      if (!cardId) M.fail("stored_value_card_required");
+      const [card, original, reversal] = await Promise.all([
+        db.collection("storedValueAdminViews").doc(cardId).get(),
+        db.collection("storedValueTransactions").doc(M.transactionKey(studioId, transactionId)).get(),
+        db.collection("storedValueReversals").doc(M.auditKey("reversal-target", studioId, transactionId)).get()
+      ]);
+      const entry = original.data();
+      if (card.data()?.studioId !== studioId || entry?.studioId !== studioId ||
+          entry?.cardId !== cardId || entry.type !== "purchase_debit") M.fail("stored_value_reversal_target_invalid");
+      const refunded = reversal.exists ? (reversal.data().refundedAmount ?? entry.amount) : 0;
+      return send(res, 200, { success: true, studioId, quote: {
+        originalAmount: entry.amount, refunded, remaining: entry.amount - refunded, balance: card.data().balance
+      } });
     }
     if (type === "transactions") {
       const cardId = txt(query.cardId);

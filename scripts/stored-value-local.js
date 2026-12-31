@@ -37,7 +37,9 @@ const files = {
   "/pages/studio-stored-value.html": "text/html",
   "/pages/studio-member-card.html": "text/html",
   "/css/style.css": "text/css",
-  "/js/line.js": "application/javascript"
+  "/js/line.js": "application/javascript",
+  "/js/stored-value-install.js": "application/javascript",
+  "/js/stored-value-notifications.js": "application/javascript"
 };
 
 async function seed() {

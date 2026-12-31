@@ -1,0 +1,11 @@
+{
+  "id": "/apps/kaiwei-staff",
+  "name": "凱崴私團店員後台",
+  "short_name": "凱崴店員",
+  "start_url": "/pages/studio-stored-value.html?studio=kaiwei-private",
+  "scope": "/pages/studio-stored-value.html",
+  "display": "standalone",
+  "background_color": "#f3f5f9",
+  "theme_color": "#283c5c",
+  "icons": [{"src": "/assets/stored-value-app-icon.svg", "sizes": "any", "type": "image/svg+xml"}]
+}

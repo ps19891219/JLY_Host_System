@@ -72,7 +72,7 @@ test("member and staff API handlers complete a claim, debit approval and reversa
   const { cardId, memberNumber } = card;
   const credited = await action("credit", { cardId, type: "initial_credit", amount: 10000, paymentReference: "fake-api-payment" });
   assert.equal(credited.balance, 10000);
-  const claim = await call(member, customer, { action: "claim", memberNumber, operationId: `api-claim-${process.pid}` });
+  const claim = await call(member, customer, { action: "claim", memberNumber, claimedName: "測試會員", operationId: `api-claim-${process.pid}` });
   const pending = await call(member, customer);
   assert.equal(pending.state, "pending");
   assert.equal(pending.card, undefined);
@@ -137,6 +137,106 @@ test("member debit request creates Pending Action and never changes balance", as
   assert.equal((await db.doc(`storedValueCards/${cardId}`).get()).data().balance,5000);
   assert.equal((await db.doc(`pendingActions/${request.id}`).get()).data().status,"pending");
   await assert.rejects(Requests.createDebitRequest(adapter,{studioId:STUDIO_ID,cardId,lineUserId:"U-wrong",operationId:`request-${process.pid}-0002`,now}),{code:"stored_value_card_access_denied"});
+});
+
+test("partial consumption refunds credit the card and cannot exceed the original debit", async () => {
+  const card = await Commands.issueCard(adapter, { studioId: STUDIO_ID, personId: "partial-refund-member", operationId: "partial-refund-issue", actor, now, activationScheduledAt: now });
+  const input = { studioId: STUDIO_ID, cardId: card.cardId, actor, now };
+  await Commands.postCredit(adapter, { ...input, operationId: "partial-refund-credit", type: "initial_credit", amount: 10000, paymentReference: "emulator" });
+  const debit = await Commands.executeStoredValueDebit(adapter, { ...input, operationId: "partial-refund-debit", amount: 900, originalPrice: 1000, workId: "test", discountPolicyId: DISCOUNT_POLICY });
+  const refund = { ...input, transactionId: debit.transactionId };
+  const first = { ...refund, amount: 300, operationId: "partial-refund-first" };
+  assert.equal((await Commands.reversePurchase(adapter, first)).balance, 9400);
+  assert.equal((await Commands.reversePurchase(adapter, first)).idempotent, true);
+  await assert.rejects(Commands.reversePurchase(adapter, { ...refund, amount: 601, operationId: "partial-refund-over" }), { code: "stored_value_refund_exceeds_remaining" });
+  assert.equal((await Commands.reversePurchase(adapter, { ...refund, amount: 600, operationId: "partial-refund-final" })).balance, 10000);
+  assert.equal((await db.doc(`storedValueTransactions/${M.transactionKey(STUDIO_ID, debit.transactionId)}`).get()).get("amount"), 900);
+});
+
+test("Kaiwei automatic six-digit numbers skip assigned numbers and are stable on retry", async () => {
+  const input = { studioId: STUDIO_ID, actor, now, activationScheduledAt: now };
+  const program = await db.doc(`storedValuePrograms/${STUDIO_ID}`).get();
+  const sequence = program.get("nextMemberSequence") ?? 1;
+  const reserved = String(sequence).padStart(6, "0");
+  await Commands.issueCard(adapter, { ...input, personId: "number-manual-test", operationId: "number-manual-test", number: reserved });
+  const autoInput = { ...input, personId: "number-auto-test", operationId: "number-auto-test" };
+  const auto = await Commands.issueCard(adapter, autoInput);
+  assert.equal(auto.memberNumber, String(sequence + 1).padStart(6, "0"));
+  assert.equal((await Commands.issueCard(adapter, autoInput)).memberNumber, auto.memberNumber);
+  await assert.rejects(Commands.issueCard(adapter, { ...input, personId: "number-duplicate-test", operationId: "number-duplicate-test", number: reserved }), { code: "stored_value_member_number_taken" });
+});
+
+test("paid issuance atomically credits 10000 and zero-balance legacy issuance preserves eligibility", async () => {
+  const input = { studioId: STUDIO_ID, actor, now, activationScheduledAt: now };
+  const programRef = db.doc(`storedValuePrograms/${STUDIO_ID}`);
+  const previousTotal = (await programRef.get()).get("totalBalance");
+  const paidInput = { ...input, personId: "atomic-paid-member", operationId: "atomic-paid-issue", opening: {type: "initial_credit", amount: 10000, paymentReference: "emulator"} };
+  await assert.rejects(Commands.issueCard(adapter, { ...paidInput, opening: { ...paidInput.opening, amount: 9999 } }), { code: "stored_value_initial_credit_invalid" });
+  const paid = await Commands.issueCard(adapter, paidInput);
+  assert.equal(paid.balance, 10000);
+  assert.equal((await Commands.issueCard(adapter, paidInput)).memberNumber, paid.memberNumber);
+  assert.equal((await db.doc(`storedValueTransactions/${M.transactionKey(STUDIO_ID, paid.transactionId)}`).get()).get("amount"), 10000);
+  const legacy = await Commands.issueCard(adapter, { ...input, personId: "atomic-legacy-member", operationId: "atomic-legacy-issue", opening: {type: "legacy_opening_balance", amount: 0} });
+  assert.equal(legacy.balance, 0);
+  const card = (await db.doc(`storedValueCards/${legacy.cardId}`).get()).data();
+  assert.equal((await programRef.get()).get("totalBalance"), previousTotal + 10000);
+  assert.equal(card.paymentStatus, "payment_confirmed");
+  assert.equal(M.isEffective(card, now, STUDIO_ID), true);
+});
+
+test("purchase and top-up approvals credit once, bind the buyer and produce one notification each", async () => {
+  const lineUserId = "U-emulator-purchase-flow";
+  const base = { studioId: STUDIO_ID, now };
+  const purchase = await Requests.createMemberApplication(adapter, {
+    ...base, lineUserId, operationId: "integrated-buy-request", name: "驗收購卡", purchase: true
+  });
+  const approved = await Reviews.approvePurchase(adapter, {
+    ...base, requestId: purchase.id, personId: "integration-purchase-person",
+    operationId: "integrated-buy-approve", actor, paymentReference: "emulator only"
+  });
+  assert.equal(approved.balance, 10000);
+  const cardRef = db.doc(`storedValueCards/${approved.cardId}`);
+  assert.equal((await cardRef.get()).get("claimedLineUserId"), lineUserId);
+  const topup = await Requests.createTopupRequest(adapter, {
+    ...base, cardId: approved.cardId, lineUserId, operationId: "integrated-topup-request", amount: 250
+  });
+  assert.equal((await cardRef.get()).get("balance"), 10000);
+  const review = { ...base, requestId: topup.id, operationId: "integrated-topup-approve", actor };
+  assert.equal((await Reviews.approveTopupRequest(adapter, review)).balance, 10250);
+  assert.equal((await Reviews.approveTopupRequest(adapter, { ...review, operationId: "integrated-topup-retry" })).idempotent, true);
+  assert.equal((await cardRef.get()).get("balance"), 10250);
+  const Notifications = require("../../services/stored-value/notifications");
+  const inbox = await Notifications.list(db, STUDIO_ID, lineUserId);
+  assert.equal(inbox.unread, 2);
+  assert.deepEqual(inbox.items.map(item => item.type).sort(), ["purchase_completed", "topup_completed"]);
+  await assert.rejects(Notifications.markRead(db, STUDIO_ID, "U-not-the-owner", inbox.items[0].id, now), { code: "stored_value_notification_access_denied" });
+  await Notifications.markRead(db, STUDIO_ID, lineUserId, inbox.items[0].id, now);
+  assert.equal((await Notifications.list(db, STUDIO_ID, lineUserId)).unread, 1);
+});
+
+test("purchase approval can create a new player once and refuses an existing matching name", async () => {
+  const lineUserId = "U-first-stored-value-member";
+  const input = { studioId: STUDIO_ID, now, lineUserId, name: "新會員驗收甲", operationId: "new-member-purchase", purchase: true };
+  const app = await Requests.createMemberApplication(adapter, input);
+  const approval = { studioId: STUDIO_ID, requestId: app.id, actor, now, operationId: "new-member-approve", paymentReference: "emulator", createPerson: true };
+  const result = await Reviews.approvePurchase(adapter, approval);
+  const personId = `sv_${M.lineKey(STUDIO_ID, lineUserId)}`;
+  const player = await db.doc(`players/${personId}`).get();
+  assert.equal(player.get("displayName"), input.name);
+  assert.deepEqual(player.get("roles"), []);
+  assert.equal((await db.doc(`storedValueCards/${result.cardId}`).get()).get("personId"), personId);
+  assert.equal((await Reviews.approvePurchase(adapter, approval)).idempotent, true);
+  const duplicate = await Requests.createMemberApplication(adapter, { ...input, lineUserId: "U-different", operationId: "new-member-duplicate" });
+  await assert.rejects(Reviews.approvePurchase(adapter, { ...approval, requestId: duplicate.id, operationId: "new-member-duplicate-approve" }), { code: "stored_value_person_match_exists" });
+});
+
+test("staff can open a new member by name and retry without another card or receipt", async () => {
+  const input = { studioId: STUDIO_ID, holderName: "直接開卡驗收乙", operationId: "staff-new-person-issue", actor, now,
+    activationScheduledAt: now, opening: { type: "initial_credit", amount: 10000, paymentReference: "emulator only" } };
+  const card = await Commands.issueCardForNewPerson(adapter, input);
+  assert.equal(card.balance, 10000);
+  assert.equal((await Commands.issueCardForNewPerson(adapter, input)).idempotent, true);
+  await assert.rejects(Commands.issueCardForNewPerson(adapter, { ...input, operationId: "staff-new-person-duplicate" }), { code: "stored_value_person_match_exists" });
 });
 
 test("claim approval binds LINE atomically and debit approval uses shared ledger command", async () => {

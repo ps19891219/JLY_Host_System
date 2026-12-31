@@ -24,7 +24,7 @@ function requestBody(req) {
 }
 
 function allowsVerifiedFirstLink(purpose) {
-  return ["car_player_entry", "car_dm_entry"].includes(text(purpose).toLowerCase());
+  return ["car_player_entry", "car_dm_entry", "stored_value_member_card"].includes(text(purpose).toLowerCase());
 }
 
 function allowsExistingIdentityRecovery(purpose) {
@@ -33,7 +33,9 @@ function allowsExistingIdentityRecovery(purpose) {
     "car_dm_entry",
     "work_schedule_staff_entry",
     "car_repair_entry",
-    "play_history_view"
+    "play_history_view",
+    "stored_value_member_card",
+    "stored_value_staff"
   ].includes(text(purpose).toLowerCase());
 }
 
@@ -210,7 +212,8 @@ function createHandler(dependencies = {}) {
       const lineUser = await getProfile(accessToken);
       const allowFirstLink = allowsVerifiedFirstLink(stateResult.data.purpose);
       const recoverExisting = allowsExistingIdentityRecovery(stateResult.data.purpose);
-      const linkResult = await link(profileId, identityId, lineUser, {
+      const storedValueEntry = ["stored_value_member_card", "stored_value_staff"].includes(stateResult.data.purpose);
+      const linkResult = await link(storedValueEntry ? "" : profileId, storedValueEntry ? "" : identityId, lineUser, {
         allowVerifiedFirstLink: allowFirstLink,
         recoverExistingLinkedProfile: recoverExisting
       });
