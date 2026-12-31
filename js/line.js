@@ -52,7 +52,7 @@ function getRequestedReturnPath(explicitPath) {
     : "/index.html";
 }
 
-async function requestServerLoginState(returnPath, purpose) {
+async function requestLineLoginConfiguration(returnPath, purpose) {
   const response = await fetch("/api/line-login-state", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -67,12 +67,19 @@ async function requestServerLoginState(returnPath, purpose) {
   if (!response.ok || !data || !data.state) {
     throw new Error("無法建立 LINE 登入驗證，請稍後再試。");
   }
-  return data.state;
+  return data;
+}
+
+async function requestServerLoginState(returnPath, purpose) {
+  return (await requestLineLoginConfiguration(returnPath, purpose)).state;
 }
 
 async function startLineLogin(options) {
   const settings = options || {};
-  const state = await requestServerLoginState(settings.returnPath, settings.purpose);
+  const { state, redirectUri } = await requestLineLoginConfiguration(settings.returnPath, settings.purpose);
+  if (redirectUri && redirectUri !== location.origin + "/pages/line-callback.html") {
+    throw new Error("請從會員卡測試站的原始連結開啟 LINE 登入。");
+  }
   localStorage.setItem("jly_line_login_state", state);
   saveLineLoginStateCookie(state);
   saveLineLoginReturnUrl(settings.returnUrl || location.href);
@@ -80,7 +87,7 @@ async function startLineLogin(options) {
   const params = new URLSearchParams();
   params.set("response_type", "code");
   params.set("client_id", JLY_LINE_LOGIN.channelId);
-  params.set("redirect_uri", JLY_LINE_LOGIN.redirectUri);
+  params.set("redirect_uri", redirectUri || JLY_LINE_LOGIN.redirectUri);
   params.set("state", state);
   params.set("scope", JLY_LINE_LOGIN.scope);
 

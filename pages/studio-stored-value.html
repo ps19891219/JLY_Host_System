@@ -508,7 +508,8 @@
       const target = byId("daily");
       const rows = [
         ["首次購卡收款", daily.initialReceipts], ["續儲收款", daily.topupReceipts],
-        ["實際收款合計", daily.cashReceived], ["消費扣款", daily.purchaseDebits],
+        ["實際收款合計", daily.cashReceived], ["儲值退款（現金退回）", daily.cashRefunds],
+        ["消費扣款", daily.purchaseDebits],
         ["消費退款（退回卡內）", daily.purchaseRefunds], ["舊卡補登餘額", daily.legacyOpeningBalance]
       ];
       if (Number.isSafeInteger(currentProgram?.totalBalance)) rows.push(["目前會員總餘額", currentProgram.totalBalance]);

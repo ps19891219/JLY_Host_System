@@ -46,4 +46,17 @@ test("local ledger tests reject conflicting project IDs and non-local emulator h
 test("stored value flags are closed unless explicitly enabled",()=>{assert.equal(F.enabled({}),false);assert.equal(F.mutationsEnabled({STORED_VALUE_ENABLED:"true"}),false);assert.equal(F.mutationsEnabled({STORED_VALUE_ENABLED:"true",STORED_VALUE_MUTATIONS_ENABLED:"true"}),true);});
 test("mutation guard fails closed",()=>{assert.throws(()=>F.requireMutations({}),{code:"stored_value_mutations_disabled"});});
 test("first release only allows Kaiwei unless an explicit Studio allowlist is configured",()=>{assert.equal(F.requireStudio("kaiwei-private",{}),"kaiwei-private");assert.throws(()=>F.requireStudio("second-studio",{}),{code:"stored_value_studio_disabled"});assert.equal(F.requireStudio("second-studio",{STORED_VALUE_ALLOWED_STUDIOS:"kaiwei-private,second-studio"}),"second-studio");});
-test("test mode admits only an explicitly authorized Studio owner actor",()=>{const owner={roles:["owner"]},manager={roles:["manager"]};assert.equal(F.requireTesterActor(manager,{}),manager);assert.equal(F.requireTesterActor(owner,{STORED_VALUE_TEST_MODE:"true"}),owner);assert.throws(()=>F.requireTesterActor(manager,{STORED_VALUE_TEST_MODE:"true"}),{code:"stored_value_test_access_denied"});});
+test("test mode accepts a scoped tester with a verified stored-value grant, independent of the Studio role", () => {
+  const tester = { studioId: "kaiwei-private", active: true, roles: ["staff"], permissions: ["stored_value.view"] };
+  const env = { STORED_VALUE_TEST_MODE: "true" };
+  assert.equal(F.requireTesterActor(tester, env), tester);
+  for (const denied of [{ ...tester, studioId: "other" }, { ...tester, active: false }, { ...tester, permissions: [] }]) {
+    assert.throws(() => F.requireTesterActor(denied, env), { code: "stored_value_test_access_denied" });
+  }
+});
+test("Vercel Preview fails closed unless it uses the test ledger", () => {
+  const preview = { VERCEL_ENV: "preview", STORED_VALUE_ENABLED: "true", STORED_VALUE_MUTATIONS_ENABLED: "true" };
+  assert.equal(F.enabled(preview), false);
+  assert.equal(F.mutationsEnabled(preview), false);
+  assert.equal(F.mutationsEnabled({ ...preview, STORED_VALUE_TEST_MODE: "true" }), true);
+});

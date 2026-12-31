@@ -40,6 +40,41 @@ test("test ledger writes stay under the test root, including pending action view
   await liveCard.delete();
 });
 
+test("isolated transactions reconcile receipts, debits, refunds and final card balance in Taipei", async () => {
+  const { selectStoredValueLedger, resetStoredValueTestLedger } = require("../../services/stored-value/firestore-adapter");
+  const isolated = createFirestoreAdapter(selectStoredValueLedger(db, true));
+  const common = { studioId: STUDIO_ID, actor, now: "2026-12-06T16:05:00Z" };
+  await Commands.configureProgram(isolated, {
+    ...common, operationId: "reconcile-program", name: "Isolated reconciliation",
+    purchasePrice: 10000, initialCredit: 10000, discountBasisPoints: 9000,
+    discountRoundingPolicy: DISCOUNT_POLICY, memberNumberPrefix: "KW",
+    status: "active", businessRulesStatus: "confirmed"
+  });
+  const card = await Commands.issueCard(isolated, {
+    ...common, personId: "isolated-reconcile-person", operationId: "reconcile-issue", activationScheduledAt: common.now
+  });
+  const input = { ...common, cardId: card.cardId };
+  await Commands.postCredit(isolated, { ...input, operationId: "reconcile-initial", type: "initial_credit", amount: 10000, paymentReference: "local" });
+  const topup = await Commands.postCredit(isolated, { ...input, operationId: "reconcile-topup", type: "topup_credit", amount: 3000, paymentReference: "local" });
+  const debit = await Commands.executeStoredValueDebit(isolated, {
+    ...input, operationId: "reconcile-debit", amount: 900, originalPrice: 1000, workId: "local", discountPolicyId: DISCOUNT_POLICY
+  });
+  await Commands.reversePurchase(isolated, { ...input, operationId: "reconcile-reversal", transactionId: debit.transactionId, amount: 300, reason: "local" });
+  const refund = await Commands.refundTopup(isolated, { ...input, operationId: "reconcile-refund", transactionId: topup.transactionId, reason: "local" });
+  assert.equal(refund.balance, 9400);
+  const day = Commands.dailyViewId(STUDIO_ID, "2026-12-07");
+  const dailyPath = `storedValueDailyViews/${day}`;
+  const root = "storedValueTestLedgers/kaiwei-private";
+  const daily = (await db.doc(`${root}/${dailyPath}`).get()).data();
+  assert.equal(daily.cashReceived, 13000);
+  assert.equal(daily.cashRefunds, 3000);
+  assert.equal(daily.purchaseDebits, 900);
+  assert.equal(daily.purchaseRefunds, 300);
+  assert.equal((await db.doc(dailyPath).get()).exists, false);
+  await resetStoredValueTestLedger(db);
+  assert.equal((await db.doc(`${root}/${dailyPath}`).get()).exists, false);
+});
+
 test("member and staff API handlers complete a claim, debit approval and reversal", async t => {
   const { createMemberSession, COOKIE_NAME } = require("../../services/line/member-session");
   const { membershipId } = require("../../services/stored-value/access");

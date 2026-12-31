@@ -43,7 +43,7 @@
 
 - 儲值會員卡管理頁直達時若缺少正式 LINE Session，會顯示既有 LINE 登入入口，回跳原工作室的儲值管理頁；權限仍由管理 API 驗證。
 
-- 儲值會員卡測試模式需設定伺服器端 `STORED_VALUE_TESTER_LINE_USER_ID`。三個儲值 API 都會先比對既有簽章 Session 的 LINE 身分，並保留 Studio Owner 驗證。測試帳務及待辦寫入 `storedValueTestLedgers/kaiwei-private` 下的子集合。Rules 候選版拒絕瀏覽器讀寫整個測試子樹，正式發布前須驗證已部署的保護。
+- 儲值會員卡測試模式需設定伺服器端 `STORED_VALUE_TESTER_LINE_USER_ID`。三個儲值 API 都會先比對既有簽章 Session 的 LINE 身分，並驗證有效的凱崴工作室成員身分及伺服器儲值卡授權。Vercel Preview 只有測試模式可以啟用；會員卡登入採該測試站已登記的同網域 LINE 回跳，原正式回跳設定保留。測試帳務及待辦寫入 `storedValueTestLedgers/kaiwei-private` 下的子集合。Rules 候選版拒絕瀏覽器讀寫整個測試子樹，正式發布前須驗證已部署的保護。
 - 凱崴測試模式的管理頁提供清除整個測試帳本。伺服器只接受固定測試根路徑及確認值；帳務交易和重置共用根文件協調，最多原子清除 400 筆，超過上限時拒絕。清除後須重新設定測試方案。
 
 ## 2026/12/19 JLY Studio 儲值會員卡 V1（凱崴私團首租戶，本地可驗收）
