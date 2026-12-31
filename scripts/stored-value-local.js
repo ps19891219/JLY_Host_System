@@ -21,7 +21,11 @@ Object.assign(process.env, {
   STORED_VALUE_ENABLED: "true",
   STORED_VALUE_MUTATIONS_ENABLED: "true",
   STORED_VALUE_TEST_MODE: "false",
-  STORED_VALUE_ALLOWED_STUDIOS: studio
+  STORED_VALUE_ALLOWED_STUDIOS: studio,
+  STORED_VALUE_STAFF_GRANTS: JSON.stringify([{
+    studioId: studio, personId: profileId, lineUserId: "local-owner",
+    permissions: ["stored_value.view", "stored_value.issue", "stored_value.charge", "stored_value.adjust", "stored_value.export"]
+  }])
 });
 
 const handlers = {
@@ -39,7 +43,11 @@ const files = {
   "/css/style.css": "text/css",
   "/js/line.js": "application/javascript",
   "/js/stored-value-install.js": "application/javascript",
-  "/js/stored-value-notifications.js": "application/javascript"
+  "/js/stored-value-notifications.js": "application/javascript",
+  "/assets/kaiwei-member-card.jpg": "image/jpeg",
+  "/assets/stored-value-app-icon.svg": "image/svg+xml",
+  "/pages/studio-member-card.webmanifest": "application/manifest+json",
+  "/pages/studio-stored-value.webmanifest": "application/manifest+json"
 };
 
 async function seed() {

@@ -31,7 +31,7 @@ module.exports = async function storedValueMember(req, res) {
     const lineUserId = txt(session.data.lineUserId), identityDb = getFirestore();
     if (Flags.testMode()) {
       if (session.data.provisional || !txt(session.data.profileId)) return send(res, 403, { success: false, error: "stored_value_test_access_denied" });
-      Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data.profileId, "stored_value.view"));
+      Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data, "stored_value.view"));
     }
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const programSnap = await db.collection("storedValuePrograms").doc(studioId).get();

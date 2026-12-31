@@ -34,7 +34,8 @@
     <input id="applicantName" maxlength="80" placeholder="姓名（必填）"><input id="applicantContact" maxlength="120" placeholder="店家可核對的聯絡資料">
     <textarea id="applicantNote" maxlength="500" placeholder="補充說明"></textarea><button id="applicationButton">送出申請</button><button class="gray" id="backToClaimButton">返回會員編號認領</button>
   </section>
-  <section class="panel hidden" id="cardPanel" data-artwork-status="official-asset-pending">
+  <section class="panel hidden" id="cardPanel">
+    <img id="kaiweiCardArtwork" class="hidden" src="../assets/kaiwei-member-card.jpg" alt="凱崴私團 BUNORMAL STUDIO 終身會員卡" width="1206" height="804" style="display:block;width:100%;height:auto">
     <h1 id="memberName">會員卡</h1>
     <p>會員編號 <strong id="number"></strong></p>
     <div>目前可用餘額</div><div class="balance" id="balance">—</div><p id="benefit">會員權益依工作室方案為準</p>
@@ -119,6 +120,7 @@
     }
   }
   if(!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(studioId)){state.textContent='缺少有效的工作室會員卡連結。';balance.textContent='無法開啟';return}
+  if(studioId==='kaiwei-private') byId('kaiweiCardArtwork').classList.remove('hidden');
   byId('loadProgress').onclick = async () => {
     const target = byId('progressList'), control = byId('loadProgress');
     control.disabled = true;

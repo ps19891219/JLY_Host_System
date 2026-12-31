@@ -42,7 +42,7 @@ module.exports = async function storedValueAdminAction(req, res) {
     const body = req.body || {}, action = txt(body.action), required = permission[action], studioId = M.studioId(body.studioId);
     Flags.requireStudio(studioId);
     if (!required) return send(res, 400, { success: false, error: "stored_value_admin_action_invalid" });
-    const db = getFirestore(), actor = Flags.requireTesterActor(await Access.authorize(db, studioId, session.data.profileId, required));
+    const db = getFirestore(), actor = Flags.requireTesterActor(await Access.authorize(db, studioId, session.data, required));
     if (action === "reset_test_ledger") {
       if (!Flags.testMode() || studioId !== "kaiwei-private" || body.confirmation !== "RESET_TEST_LEDGER") {
         return send(res, 403, { success: false, error: "stored_value_test_reset_denied" });

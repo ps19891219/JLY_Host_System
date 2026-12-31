@@ -27,12 +27,12 @@ module.exports = async function storedValueAdmin(req, res) {
     Flags.requireTesterSession(session.data);
     const query = req.query || {}, studioId = M.studioId(query.studio || query.studioId), identityDb = getFirestore();
     Flags.requireStudio(studioId);
-    Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data.profileId, "stored_value.view"));
+    Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data, "stored_value.view"));
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
     if (type === "notifications") return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
     if (type === "issue_lookup") {
-      await Access.authorize(identityDb, studioId, session.data.profileId, "stored_value.issue");
+      await Access.authorize(identityDb, studioId, session.data, "stored_value.issue");
       const name = txt(query.name), number = txt(query.number);
       if ((!name && !number) || name.length > 80) M.fail("stored_value_applicant_name_invalid");
       const numberKey = number ? M.memberNumberKey(studioId, number) : null;

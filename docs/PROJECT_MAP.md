@@ -47,6 +47,8 @@
 - 凱崴測試模式的管理頁提供清除整個測試帳本。伺服器只接受固定測試根路徑及確認值；帳務交易和重置共用根文件協調，最多原子清除 400 筆，超過上限時拒絕。清除後須重新設定測試方案。
 
 ## 2026/12/19 JLY Studio 儲值會員卡 V1（凱崴私團首租戶，本地可驗收）
+- 凱崴會員首頁在完成認領後，以原始比例呈現 `assets/kaiwei-member-card.jpg`，實際姓名、編號與餘額在圖下獨立顯示。其他 Studio 共用流程不顯示凱崴卡圖。
+- 既有相容 Rules 允許瀏覽器寫入 `studioMemberships`，儲值管理 API 因此還須通過可信伺服器設定 `STORED_VALUE_STAFF_GRANTS`。設定格式為 JSON 陣列，每列明確列出 `studioId`、`personId`、`lineUserId`、`permissions`。API 以已驗簽的 LINE Session 與有效 Studio Membership 對應，權限取兩邊交集；缺少有效設定時拒絕管理請求。正式值只由部署環境管理，本地工作台使用合成的店員 Grant。
 - 儲值會員卡是 JLY 提供給既有 Studio 使用的共用能力，不是凱崴私團專屬核心，也不建立第二套 Studio／Person／LINE Identity。凱崴私團 `studioId=kaiwei-private` 是第一個方案設定與管理入口；每間工作室以自己的 `storedValuePrograms/{studioId}`、權限、永久會員編號、卡片、帳本及 Prepared View 隔離。
 - `services/stored-value/` 使用新台幣整數元；Person 終身卡唯一鍵、LINE Binding、會員編號、Operation、Transaction 及 Audit 文件鍵均納入 Studio scope。同一 Person 可在不同 Studio 各持有一張卡，但不得跨店讀取、扣款或共用餘額。永久會員編號前綴、首次購卡金額、首次入帳金額、折扣基點及尾數規則由各 Studio Program 設定，不寫死凱崴或九折。
 - 新增 Person 終身卡唯一鍵、系統永久會員編號索引、Firestore Transaction adapter、首次入帳／舊卡期初餘額／續儲／扣款／購買沖正／續儲退款及 Operation ID 冪等控制。方案開出第一張卡後鎖定金額、折扣與會員編號規則，避免既有帳務語意被事後改寫。

@@ -19,14 +19,31 @@ function permissions(member = {}) {
   return output;
 }
 
-async function authorize(db, studioId, personId, permission) {
-  const scope = M.studioId(studioId), person = txt(personId);
+function trustedPermissions(studioId, session, config = process.env.STORED_VALUE_STAFF_GRANTS) {
+  let grants;
+  try {
+    grants = JSON.parse(config || "[]");
+  } catch {
+    M.fail("stored_value_permission_denied");
+  }
+  const personId = txt(session?.profileId), lineUserId = txt(session?.lineUserId);
+  if (!Array.isArray(grants) || !personId || !lineUserId || session.provisional) M.fail("stored_value_permission_denied");
+  const matches = grants.filter(grant => grant?.studioId === studioId &&
+    grant.personId === personId && grant.lineUserId === lineUserId);
+  if (matches.length !== 1 || !Array.isArray(matches[0].permissions)) M.fail("stored_value_permission_denied");
+  return new Set(matches[0].permissions.filter(permission => KNOWN.has(permission)));
+}
+
+async function authorize(db, studioId, session, permission) {
+  const scope = M.studioId(studioId), person = txt(session?.profileId);
   if (!KNOWN.has(permission)) M.fail("stored_value_permission_invalid");
+  const trusted = trustedPermissions(scope, session);
+  if (!trusted.has(permission)) M.fail("stored_value_permission_denied");
   const snap = await db.collection("studioMemberships").doc(membershipId(scope, person)).get();
   if (!snap.exists) M.fail("stored_value_permission_denied");
   const member = { id: snap.id, ...snap.data() }, memberStudio = txt(member.studioId || member.studioName).toLowerCase();
   if (txt(member.status || "active") !== "active" || txt(member.personId) !== person || memberStudio !== scope || !permissions(member).has(permission)) M.fail("stored_value_permission_denied");
-  return { studioId: scope, personId: person, active: true, roles: Array.isArray(member.roles) ? member.roles.map(txt).filter(Boolean) : [], permissions: [...permissions(member)], membershipId: snap.id };
+  return { studioId: scope, personId: person, active: true, roles: Array.isArray(member.roles) ? member.roles.map(txt).filter(Boolean) : [], permissions: [...permissions(member)].filter(value => trusted.has(value)), membershipId: snap.id };
 }
 
-module.exports = { KNOWN, membershipId, permissions, authorize };
+module.exports = { KNOWN, membershipId, permissions, trustedPermissions, authorize };

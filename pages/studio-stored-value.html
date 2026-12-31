@@ -149,16 +149,33 @@
       byId("staffLoginStatus").textContent = "無法開始 LINE 登入：" + error.message;
     }
   };
-  function selectCard(card, field, focusField, row) {
+  function selectCard(card, focusField, row) {
+    const changed = selectedCard?.cardId !== card.cardId;
     selectedCard = card;
     if (row) selectedRow = row;
-    for (const id of ["creditCardId", "debitCardId", "reverseCardId"]) byId(id).value = card.cardId;
+    for (const id of cardFields) byId(id).value = card.cardId;
     byId("selectedMember").textContent = `已選擇 ${card.holderName || card.memberNumber}｜${card.memberNumber}`;
-    byId("transactionId").value = "";
-    refundQuote = null;
-    byId("refundPreview").textContent = "";
-    if (field === "debitCardId") updateDiscountPreview();
+    if (changed) clearMemberInputs();
+    updateDiscountPreview();
     byId(focusField).focus();
+  }
+  const cardFields = ["creditCardId", "debitCardId", "reverseCardId", "refundCardId", "activationCardId", "statusCardId"];
+  function clearMemberInputs() {
+    for (const id of ["transactionId", "reverseAmount", "reverseReason", "topupTransactionId", "refundReason",
+      "creditAmount", "reference", "originalPrice", "debitAmount", "item", "activationUpdate", "statusReason"]) {
+      byId(id).value = "";
+    }
+    refundQuote = null;
+    updateRefundPreview();
+  }
+  for (const cardField of cardFields) {
+    const panel = byId(cardField).closest(".panel");
+    const findMember = document.createElement("button");
+    findMember.type = "button";
+    findMember.className = "gray";
+    findMember.textContent = "搜尋／更換會員";
+    findMember.onclick = () => byId("memberQuery").focus();
+    panel.querySelector("h2, summary").after(findMember);
   }
   async function loadCards(append = false) {
     const version = ++searchVersion;
@@ -180,10 +197,10 @@
         actions.className = "actions";
         if (selectedCard?.cardId === card.cardId) selectedRow = row;
         actions.append(
-          button("入帳／續儲", () => selectCard(card, "creditCardId", "creditType", row)),
-          button("扣款", () => selectCard(card, "debitCardId", "originalPrice", row)),
-          button("退款", () => { selectCard(card, "reverseCardId", "transactionId", row); loadCardTransactions(card.cardId, row).catch(error => out.textContent = "讀取交易失敗：" + error.message); }, "gray"),
-          button("交易明細", () => { selectCard(card, "", "memberQuery", row); return loadCardTransactions(card.cardId, row).catch(error => out.textContent = "讀取交易失敗：" + error.message); }, "gray")
+          button("入帳／續儲", () => selectCard(card, "creditType", row)),
+          button("扣款", () => selectCard(card, "originalPrice", row)),
+          button("退款", () => { selectCard(card, "transactionId", row); loadCardTransactions(card.cardId, row).catch(error => out.textContent = "讀取交易失敗：" + error.message); }, "gray"),
+          button("交易明細", () => { selectCard(card, "memberQuery", row); return loadCardTransactions(card.cardId, row).catch(error => out.textContent = "讀取交易失敗：" + error.message); }, "gray")
         );
         row.append(actions);
         target.append(row);
@@ -540,7 +557,18 @@
     }
   };
   byId("refundTopup").onclick=()=>send({action:"refund_topup",cardId:byId("refundCardId").value,transactionId:byId("topupTransactionId").value,reason:byId("refundReason").value,operationId:op("refund")}).catch(error=>out.textContent="失敗："+error.message);
-  byId("refreshCards").onclick=()=>{selectedCard=null;selectedRow=null;byId("selectedMember").textContent="";for(const id of ["creditCardId","debitCardId","reverseCardId","transactionId","reverseAmount"])byId(id).value="";refundQuote=null;updateRefundPreview();searchTerm="";byId("memberQuery").value="";byId("memberQuery").focus();return loadCards()};byId("refreshPending").onclick=()=>loadPending();byId("loadDaily").onclick=loadDaily;byId("backToStudio").onclick=()=>location.href="studio-detail.html?studio="+encodeURIComponent(studioId);
+  byId("refreshCards").onclick = () => {
+    selectedCard = null;
+    selectedRow = null;
+    byId("selectedMember").textContent = "";
+    for (const id of cardFields) byId(id).value = "";
+    clearMemberInputs();
+    searchTerm = "";
+    byId("memberQuery").value = "";
+    byId("memberQuery").focus();
+    return loadCards();
+  };
+  byId("refreshPending").onclick=()=>loadPending();byId("loadDaily").onclick=loadDaily;byId("backToStudio").onclick=()=>location.href="studio-detail.html?studio="+encodeURIComponent(studioId);
   const refreshInbox = window.createStoredValueInbox({
     load: () => request(adminUrl("notifications")),
     markRead: id => send({ action: "read_notification", id }),

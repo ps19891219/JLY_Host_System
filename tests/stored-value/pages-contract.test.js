@@ -11,8 +11,16 @@ test("Kaiwei player and staff install manifests open their own Studio-scoped ent
   }
   assert.equal(ids.size, 2);
 });
-test("member card uses one Studio-scoped URL and unified API",()=>{const s=read("pages/studio-member-card.html");assert.match(s,/\/api\/stored-value-member/);assert.match(s,/get\('studio'\)/);assert.match(s,/studioId/);assert.match(s,/等待店家確認/);assert.doesNotMatch(s,/凱崴私團|享 9 折|KW-8F42P7/);});
-test("member card supports LINE login, application, claim, rebind and prepared transaction display",()=>{const s=read("pages/studio-member-card.html");assert.match(s,/JLYLineLogin\.start/);assert.match(s,/request_purchase/);assert.match(s,/action:'claim'/);assert.match(s,/action:'rebind'/);assert.match(s,/recentTransactions/);assert.match(s,/type:'transactions'/);assert.match(s,/official-asset-pending/);});
+test("member card uses one Studio-scoped URL and unified API",()=>{const s=read("pages/studio-member-card.html");assert.match(s,/\/api\/stored-value-member/);assert.match(s,/get\('studio'\)/);assert.match(s,/studioId/);assert.match(s,/等待店家確認/);assert.doesNotMatch(s,/享 9 折|KW-8F42P7/);});
+test("member card supports LINE login, application, claim, rebind and prepared transaction display",()=>{const s=read("pages/studio-member-card.html");assert.match(s,/JLYLineLogin\.start/);assert.match(s,/request_purchase/);assert.match(s,/action:'claim'/);assert.match(s,/action:'rebind'/);assert.match(s,/recentTransactions/);assert.match(s,/type:'transactions'/);});
+test("Kaiwei member page displays the original card image above the live account fields", () => {
+  const page = read("pages/studio-member-card.html");
+  assert.match(page, /id="kaiweiCardArtwork"[^>]*kaiwei-member-card\.jpg[^>]*width="1206" height="804"[^>]*height:auto[^>]*>\s*<h1 id="memberName"/);
+  assert.match(page, /if\(studioId==='kaiwei-private'\) byId\('kaiweiCardArtwork'\)/);
+  const artwork = fs.readFileSync(path.join(__dirname, "../../assets/kaiwei-member-card.jpg"));
+  assert.equal(require("node:crypto").createHash("sha256").update(artwork).digest("hex"),
+    "c4f9316476b6a0392fde68d1fe4f47f603d19154188317b0c55cb05a870ad599");
+});
 test("admin page scopes every request and mutation to the selected Studio",()=>{const s=read("pages/studio-stored-value.html");assert.match(s,/\/api\/stored-value-admin-action/);assert.match(s,/studioId/);assert.match(s,/configure_program/);assert.match(s,/approve_claim/);assert.match(s,/approve_debit_request/);assert.match(s,/action:"reverse"/);assert.match(s,/adminUrl\("daily"/);assert.doesNotMatch(s,/firebase\.firestore|\.collection\(/);assert.doesNotMatch(s,/凱崴私團|kaiwei-private|memberNumberPrefix:"KW"/);});
 test("admin page includes payment references and guarded card status controls",()=>{const s=read("pages/studio-stored-value.html");assert.match(s,/id="reference"/);assert.match(s,/update_card_status/);assert.match(s,/永久關閉後不可恢復/);});
 test("staff direct link offers LINE login and returns to the same Studio ledger", () => {

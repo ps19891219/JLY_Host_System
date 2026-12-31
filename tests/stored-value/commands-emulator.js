@@ -45,29 +45,46 @@ test("member and staff API handlers complete a claim, debit approval and reversa
   const { membershipId } = require("../../services/stored-value/access");
   const member = require("../../server-handlers/stored-value-member");
   const staff = require("../../server-handlers/stored-value-admin-action");
+  const staffRead = require("../../server-handlers/stored-value-admin");
   const secret = "fake-session-secret-for-emulator-only";
-  const settings = { LINE_CHANNEL_SECRET: secret, STORED_VALUE_ENABLED: "true", STORED_VALUE_MUTATIONS_ENABLED: "true", STORED_VALUE_TEST_MODE: "false", STORED_VALUE_ALLOWED_STUDIOS: STUDIO_ID };
+  const profileId = `api-owner-${process.pid}`;
+  const owner = { profileId, lineUserId: "U-emulator-owner" };
+  const grants = [{ personId: profileId, lineUserId: owner.lineUserId, studioId: STUDIO_ID,
+    permissions: ["stored_value.view", "stored_value.issue", "stored_value.charge", "stored_value.adjust"] }];
+  const settings = { LINE_CHANNEL_SECRET: secret, STORED_VALUE_ENABLED: "true", STORED_VALUE_MUTATIONS_ENABLED: "true", STORED_VALUE_TEST_MODE: "false", STORED_VALUE_ALLOWED_STUDIOS: STUDIO_ID, STORED_VALUE_STAFF_GRANTS: JSON.stringify(grants) };
   for (const [key, value] of Object.entries(settings)) {
     const previous = process.env[key];
     process.env[key] = value;
     t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
   }
-  const profileId = `api-owner-${process.pid}`;
   const personId = `api-member-${process.pid}`;
-  const owner = { profileId, lineUserId: "U-emulator-owner" };
   const customer = { lineUserId: "U-emulator-customer", provisional: true };
-  const call = async (handler, session, body, status = 200) => {
+  const call = async (handler, session, body, status = 200, query = {}) => {
     let result;
     const res = { setHeader() {}, end(value) { result = JSON.parse(value); } };
     const headers = session ? { cookie: `${COOKIE_NAME}=${createMemberSession(session, secret)}` } : {};
-    await handler({ method: body ? "POST" : "GET", headers, query: { studio: STUDIO_ID }, body: body && { ...body, studioId: STUDIO_ID } }, res);
+    await handler({ method: body ? "POST" : "GET", headers, query: { studio: STUDIO_ID, ...query }, body: body && { ...body, studioId: STUDIO_ID } }, res);
     assert.equal(res.statusCode, status, JSON.stringify(result));
     return result;
   };
-  const action = async (name, fields) => (await call(staff, owner, { ...fields, action: name, operationId: `api-${name}-${process.pid}` })).result;
+  const action = async (name, fields) => (await call(staff, owner, { operationId: `api-${name}-${process.pid}`, ...fields, action: name })).result;
   await db.doc(`players/${personId}`).set({ displayName: "測試會員" });
   await db.doc(`studioMemberships/${membershipId(STUDIO_ID, profileId)}`).set({ studioId: STUDIO_ID, personId: profileId, roles: ["owner"] });
   await call(member, null, null, 401);
+  await call(staff, { profileId, lineUserId: "U-emulator-unapproved" }, { action: "issue", personId }, 403);
+  const programSettings = { name: "凱崴私團終身儲值會員卡", purchasePrice: 10000, initialCredit: 10000,
+    discountBasisPoints: 9000, discountRoundingPolicy: DISCOUNT_POLICY, memberNumberPrefix: "KW",
+    status: "active", businessRulesStatus: "confirmed" };
+  const paymentInformation = { bankName: "測試銀行", bankCode: "001", accountNumber: "000123",
+    accountName: "測試戶名", instructions: "測試匯款", visible: true };
+  await action("configure_program", { ...programSettings, paymentInformation });
+  assert.deepEqual((await call(staffRead, owner, null, 200, { type: "program" })).program.paymentInformation, paymentInformation);
+  assert.deepEqual((await call(member, customer)).program.paymentInformation, paymentInformation);
+  const hiddenPayment = { ...paymentInformation, visible: false };
+  await action("configure_program", { ...programSettings, paymentInformation: hiddenPayment,
+    operationId: `api-hide-payment-${process.pid}` });
+  assert.equal((await call(member, customer)).program.paymentInformation, null);
+  assert.deepEqual((await call(staffRead, owner, null, 200, { type: "program" })).program.paymentInformation, hiddenPayment);
   const card = await action("issue", { personId, activationScheduledAt: "2026-01-01T00:00:00Z" });
   const { cardId, memberNumber } = card;
   const credited = await action("credit", { cardId, type: "initial_credit", amount: 10000, paymentReference: "fake-api-payment" });
