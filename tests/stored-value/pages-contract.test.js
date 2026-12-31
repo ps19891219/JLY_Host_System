@@ -31,7 +31,10 @@ test("staff home defers operation forms and offers card actions after selecting 
     assert.doesNotMatch(home, new RegExp(`id="${id}"`));
     assert.match(panels, new RegExp(`id="${id}"`));
   }
-  assert.match(page, /if \(!selectedCard\) \{\s*nextMemberOperation = target;\s*findMember\(\)/);
+  assert.match(page, /if \(!selectedCard\) \{\s*findMember\(target\)/);
+  assert.match(page, /openPanel\(memberSearch, title\)/);
+  assert.match(page, /activePanel === memberSearch \? memberSearchHome : panels/);
+  assert.doesNotMatch(page, /query\.focus\(|JSON\.stringify\(data\.result\)/);
   assert.match(page, /if \(!dialog.open\) dialog.showModal\(\)/);
 });
 test("staff direct link offers LINE login and returns to the same Studio ledger", () => {
