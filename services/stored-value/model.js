@@ -71,7 +71,7 @@ function memberNumberPrefix(value) {
 
 function memberNumber(value, expectedPrefix = null) {
   const number = String(value || "").trim().toUpperCase();
-  if (!/^[A-Z0-9]{2,8}-[A-Z2-9]{6,12}$/.test(number)) fail("stored_value_member_number_invalid");
+  if (!/^[A-Z0-9]{2,8}-(?:[0-9]{3,12}|[A-Z2-9]{6,12})$/.test(number)) fail("stored_value_member_number_invalid");
   if (expectedPrefix && !number.startsWith(`${memberNumberPrefix(expectedPrefix)}-`)) fail("stored_value_member_number_prefix_mismatch");
   return number;
 }
