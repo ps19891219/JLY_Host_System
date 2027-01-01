@@ -72,6 +72,12 @@ async function approveDebitRequest(db, { studioId, requestId, operationId, actor
     if (request.status !== "pending") M.fail("stored_value_debit_request_not_pending");
     if (request.sessionId) {
       const settlement = await tx.get(DebitSessions.settlementPath(scope, request.sessionId));
+      if (settlement?.date) {
+        const day = await tx.get(DebitSessions.dayPath(scope, settlement.date));
+        const session = day?.studioId === scope && day.sessions.find(item => item.id === request.sessionId);
+        if (!session || session.status === "cancelled" || session.title !== request.note ||
+            session.originalPrice !== request.originalPrice) M.fail("stored_value_session_changed");
+      }
       if (settlement?.hostPersonId && settlement.report?.status !== "submitted") M.fail("stored_value_session_submission_required");
     }
     if (request.originalPrice != null) {

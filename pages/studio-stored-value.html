@@ -134,26 +134,27 @@
     <button type="button" id="confirmSettlement" hidden>確認實收並結算</button>
   </section>
   <section id="settingsPanel" class="panel">
-  <details class="panel" id="debitSessionImportPanel"><summary>批次新增扣抵場次</summary>
+  <details class="panel" id="debitSessionImportPanel"><summary>扣抵場次｜批次新增與指派</summary>
     <p>在行事曆選一天或多天。同一組劇本、人數和原價可套用到所有選取的日期與時段。</p>
     <div><textarea id="debitBatchDates" aria-label="選擇批次場次日期"></textarea></div>
     <div class="grid">
       <label>開場時間（24 小時制）<input id="debitBatchTime" type="text" inputmode="numeric" maxlength="5" placeholder="例如 0900" autocomplete="off"></label>
       <label>第二時段（選填）<input id="debitBatchTime2" type="text" inputmode="numeric" maxlength="5" placeholder="例如 1400" autocomplete="off"></label>
       <label>第三時段（選填）<input id="debitBatchTime3" type="text" inputmode="numeric" maxlength="5" placeholder="例如 1900" autocomplete="off"></label>
+      <label>每場時長（分鐘，選填）<input id="debitBatchDuration" type="number" min="1" max="1440" step="1" inputmode="numeric"></label>
       <label>劇本名稱<input id="debitBatchTitle" maxlength="160"></label>
       <label>每場總人數<input id="debitBatchHeadcount" type="number" min="1" max="100" step="1" inputmode="numeric"></label>
-      <label>每人原價<input id="debitBatchPrice" type="number" min="1" step="1" inputmode="numeric"></label>
+      <label>每人原價（可留空）<input id="debitBatchPrice" type="number" min="1" step="1" inputmode="numeric"></label>
     </div>
     <button type="button" class="gray" id="addDebitBatch">加入待建立場次</button>
     <details class="panel"><summary>從試算表貼上</summary>
-    <label>從試算表貼上欄位：日期、時間、劇本名稱、每人原價、總人數（舊格式可省略人數）
+    <label>從試算表貼上欄位：日期、時間、劇本名稱、每人原價（可留空）、總人數、結束時間（選填，ISO 格式）
       <textarea id="debitSessionImport" rows="5" placeholder="2027/01/01,19:00,溫床,1200,6"></textarea>
     </label>
     <button type="button" class="gray" id="previewDebitSessions">加入待建立場次</button>
     </details>
-    <button type="button" class="gray" id="loadDebitBatchExisting" hidden>載入選取日期的既有場次</button>
-    <details class="panel" id="debitBatchHostPanel" hidden>
+    <button type="button" class="gray" id="loadDebitBatchExisting">載入選取日期的既有場次</button>
+    <details class="panel" id="debitBatchHostPanel">
       <summary>指派當班主持人（選填）</summary>
       <label>主持人姓名<input id="debitBatchHostName" maxlength="80"></label>
       <button type="button" class="gray" id="findDebitBatchHost">查找主持人</button>
@@ -325,7 +326,7 @@
       byId("paymentVisible").value = payment.visible ? "yes" : "no";
       updateDiscountPreview();
       byId("testControls").hidden = data.testMode !== true;
-      for (const id of ["openSettlement", "staffPermissionsLink", "backToStudio", "loadDebitBatchExisting", "debitBatchHostPanel"]) {
+      for (const id of ["openSettlement", "staffPermissionsLink", "backToStudio"]) {
         byId(id).hidden = data.advancedEnabled !== true;
       }
       byId("inboxShortcut").hidden = data.staffNotificationsEnabled !== true;
@@ -902,7 +903,7 @@
   window.JLYWorkScheduleDatePicker.mount(dateInput);
   const importField = byId("debitSessionImport"), importStatus = byId("debitSessionPreview");
   const importButton = byId("importDebitSessions");
-  const sessionKey = ({date, time, title}) => JSON.stringify([date, time, title.normalize("NFKC").toLowerCase()]);
+  const sessionKey = ({id, date, time, title}) => id || JSON.stringify([date, time, title.normalize("NFKC").toLowerCase()]);
   const selectedImportSessions = new Set();
   const batchHost = byId("debitBatchHost"), batchHostName = byId("debitBatchHostName");
   const batchHostStatus = byId("debitBatchHostStatus");
@@ -929,7 +930,7 @@
     selectedImportSessions.clear();
     renderImportPreview();
     byId("debitBatchHostPanel").open = true;
-    out.textContent = items.length ? "勾選既有場次，再選擇要指派的主持人。" : "選取的日期沒有已建立場次。";
+    out.textContent = items.length ? "勾選場次後可補價、改劇本、取消或指派主持人。" : "選取的日期沒有已建立場次。";
   }
   byId("assignLoadedSessions").onclick = () => {
     if (importInFlight || !loadedSettlementSessions.length) return;
@@ -975,8 +976,8 @@
     function selectAll(checked) {
       if (importInFlight) return;
       selectedImportSessions.clear();
-      if (checked) for (const row of importPreview) selectedImportSessions.add(sessionKey(row));
-      for (const box of list.querySelectorAll("input")) box.checked = checked;
+      if (checked) for (const row of importPreview) if (row.status !== "cancelled") selectedImportSessions.add(sessionKey(row));
+      for (const box of list.querySelectorAll("input")) box.checked = checked && !box.disabled;
       updateCount();
     }
     const actions = document.createElement("div");
@@ -990,14 +991,15 @@
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = selectedImportSessions.has(key);
-      checkbox.disabled = importInFlight;
+      checkbox.disabled = importInFlight || row.status === "cancelled";
       checkbox.onchange = () => {
         if (checkbox.checked) selectedImportSessions.add(key);
         else selectedImportSessions.delete(key);
         updateCount();
       };
-      const text = `${row.date} ${row.time}｜${row.title}｜每人 ${settlementMoney(row.originalPrice)}`
-        + (row.headcount ? `｜${row.headcount} 位｜原價合計 ${settlementMoney(row.headcount * row.originalPrice)}` : "｜人數待設定");
+      const ending = row.endsAt ? "～" + new Date(row.endsAt).toLocaleString("zh-TW", {timeZone:"Asia/Taipei", hour12:false}) : "（未填結束時間）";
+      const text = `${row.date} ${row.time}${ending}｜${row.title}${row.status === "cancelled" ? "（已取消）" : ""}｜${row.originalPrice == null ? "待定價" : "每人 " + settlementMoney(row.originalPrice)}`
+        + (row.headcount ? `｜${row.headcount} 位${row.originalPrice == null ? "" : "｜原價合計 " + settlementMoney(row.headcount * row.originalPrice)}` : "｜人數待設定");
       label.append(checkbox, document.createTextNode(text));
       item.append(label);
       item.append(button("移除", () => {
@@ -1008,8 +1010,56 @@
       }, "gray"));
       list.append(item);
     }
+    if (assignExistingSessions) {
+      for (const [label, mode] of [["設定勾選場次原價", "price"], ["更換單一場次劇本", "title"], ["取消勾選場次", "cancel"]]) {
+        actions.append(button(label, () => updateLoadedSessions(mode), "gray"));
+      }
+    }
     importStatus.append(count, actions, list);
     updateCount();
+  }
+  async function updateLoadedSessions(mode) {
+    if (importInFlight) return;
+    const selected = importPreview.filter(row => selectedImportSessions.has(sessionKey(row)));
+    if (!selected.length || (mode === "title" && selected.length !== 1)) {
+      out.textContent = mode === "title" ? "請只勾選一個要更換劇本的場次。" : "請先勾選場次。";
+      return;
+    }
+    const rows = selected.map(row => ({date:row.date, sessionId:row.id}));
+    const payload = {action:"update_debit_sessions", rows};
+    if (mode === "cancel") {
+      if (!confirm(`取消勾選的 ${rows.length} 場？場次會保留在歷史清單。`)) return;
+      payload.cancel = true;
+    } else if (mode === "title") {
+      const title = prompt("輸入新的劇本名稱", selected[0].title)?.trim();
+      if (!title) return;
+      payload.title = title;
+    } else {
+      const price = prompt("輸入每人原價（整數元）");
+      if (price === null) return;
+      if (!/^\d+$/.test(price.trim()) || !Number.isSafeInteger(Number(price)) || Number(price) <= 0) {
+        out.textContent = "請輸入大於零的整數金額。";
+        return;
+      }
+      payload.originalPrice = Number(price);
+    }
+    importInFlight = true;
+    renderImportPreview();
+    try {
+      await send(payload);
+      for (const row of selected) {
+        if (payload.cancel) row.status = "cancelled";
+        if (payload.title) row.title = payload.title;
+        if (payload.originalPrice) row.originalPrice = payload.originalPrice;
+      }
+      selectedImportSessions.clear();
+      out.textContent = `已更新 ${rows.length} 場。`;
+    } catch (error) {
+      out.textContent = "場次未更新：" + error.message;
+    } finally {
+      importInFlight = false;
+      renderImportPreview();
+    }
   }
   function addImportRows(rows) {
     if (importInFlight) return;
@@ -1035,16 +1085,22 @@
     const enteredTimes = timeFields.map(field => field.value.trim().normalize("NFKC").replace(/^(\d{2})(\d{2})$/, "$1:$2"));
     const times = [...new Set(enteredTimes.filter(Boolean))];
     const title = byId("debitBatchTitle").value.trim();
-    const originalPrice = Number(byId("debitBatchPrice").value);
+    const price = byId("debitBatchPrice").value.trim();
+    const originalPrice = price ? Number(price) : null;
+    const duration = Number(byId("debitBatchDuration").value);
     const headcount = Number(byId("debitBatchHeadcount").value);
     if (!dates.length || !times.length || times.some(time => !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) || !title || title.length > 160 ||
         !Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100 ||
-        !Number.isSafeInteger(originalPrice) || originalPrice <= 0 || !Number.isSafeInteger(headcount * originalPrice)) {
-      out.textContent = "請選擇日期、開場時間，並填寫劇本名稱、每場人數及每人原價。";
+        (originalPrice !== null && (!Number.isSafeInteger(originalPrice) || originalPrice <= 0 || !Number.isSafeInteger(headcount * originalPrice))) ||
+        !Number.isSafeInteger(duration) || duration < 0 || duration > 1440) {
+      out.textContent = "請確認日期、開場時間、劇本、人數，以及選填的時長和原價。";
       return;
     }
     timeFields.forEach((field, index) => { field.value = enteredTimes[index]; });
-    addImportRows(dates.flatMap(date => times.map(time => ({date, time, title, originalPrice, headcount}))));
+    addImportRows(dates.flatMap(date => times.map(time => ({
+      date, time, title, originalPrice, headcount,
+      ...(duration ? { endsAt: new Date(Date.parse(`${date}T${time}:00+08:00`) + duration * 60000).toISOString() } : {})
+    }))));
   };
   byId("previewDebitSessions").onclick = () => {
     if (importInFlight) return;
@@ -1056,21 +1112,23 @@
     const rows = [], seen = new Set();
     for (const [index, line] of lines.entries()) {
       const columns = line.split(line.includes("\t") ? "\t" : ",").map(value => value.trim());
-      const [rawDate, rawTime, title, price, count] = columns;
+      const [rawDate, rawTime, title, price, count, endsAt] = columns;
       const headcount = count ? Number(count) : null;
       const date = (rawDate || "").replaceAll("/", "-");
       const time = (rawTime || "").replace(/^(\d{2})(\d{2})$/, "$1:$2");
-      const originalPrice = Number(price);
+      const originalPrice = price ? Number(price) : null;
       const key = sessionKey({date, time, title: title || ""});
-      if (![4, 5].includes(columns.length) || (headcount != null && (!Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100 || !Number.isSafeInteger(headcount * originalPrice))) || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      if (![4, 5, 6].includes(columns.length) || (headcount != null && (!Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100 || (originalPrice !== null && !Number.isSafeInteger(headcount * originalPrice)))) || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
           new Date(date + "T00:00:00Z").toJSON()?.slice(0, 10) !== date ||
           !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !title || title.length > 160 ||
-          !/^\d+$/.test(price || "") || !Number.isSafeInteger(originalPrice) || originalPrice <= 0 || seen.has(key)) {
+          (price && (!/^\d+$/.test(price) || !Number.isSafeInteger(originalPrice) || originalPrice <= 0)) ||
+          (endsAt && !Number.isFinite(Date.parse(endsAt))) || seen.has(key)) {
         out.textContent = `第 ${index + 1} 列格式不正確或場次重複，請修正後再加入。`;
         return;
       }
       seen.add(key);
-      rows.push({date, time, title, originalPrice, ...(headcount == null ? {} : { headcount })});
+      rows.push({date, time, title, originalPrice, ...(headcount == null ? {} : { headcount }),
+        ...(endsAt ? { endsAt: new Date(endsAt).toISOString() } : {})});
     }
     addImportRows(rows);
   };
@@ -1087,9 +1145,14 @@
     importInFlight = importField.disabled = true;
     renderImportPreview();
     try {
-      const data = assigning
+      let data = assigning
         ? await send({action:"assign_debit_sessions", hostPersonId, rows: rows.map(row => ({date:row.date, sessionId:row.id}))})
         : await send({ action:"import_debit_sessions", rows, hostPersonId });
+      if (data.result.conflicts?.length) {
+        const match = data.result.conflicts[0];
+        if (!confirm(`${match.date} ${match.time}《${match.title}》與 ${match.otherDate} ${match.otherTime}《${match.otherTitle}》時段重疊。仍要建立這批場次嗎？`)) return;
+        data = await send({ action:"import_debit_sessions", rows, hostPersonId, acceptOverlap:true });
+      }
       importField.value = "";
       importPreview = [];
       selectedImportSessions.clear();

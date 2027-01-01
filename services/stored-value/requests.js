@@ -70,7 +70,7 @@ async function createDebitRequest(db, { studioId, cardId, lineUserId, operationI
     if (sessionId) {
       const day = await tx.get(DebitSessions.dayPath(scope, sessionDate));
       const session = day?.studioId === scope && day.sessions.find(candidate => candidate.id === sessionId);
-      if (!session) M.fail("stored_value_session_missing");
+      if (!session || session.status === "cancelled" || !(session.originalPrice > 0)) M.fail("stored_value_session_missing");
       settlementPath = DebitSessions.settlementPath(scope, sessionId);
       settlement = await tx.get(settlementPath);
       if (settlement?.report?.status) M.fail("stored_value_session_already_submitted");

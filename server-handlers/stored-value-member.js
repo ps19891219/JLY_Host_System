@@ -89,7 +89,7 @@ module.exports = async function storedValueMember(req, res) {
       if (txt(query.type) === "debit_sessions") {
         const snapshot = await db.doc(DebitSessions.dayPath(studioId, query.date)).get();
         const day = snapshot.data();
-        return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions : [] });
+        return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions.filter(item => item.originalPrice > 0 && item.status !== "cancelled") : [] });
       }
       if (txt(query.type) === "transactions") {
         const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);

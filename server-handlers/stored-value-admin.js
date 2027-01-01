@@ -36,7 +36,6 @@ module.exports = async function storedValueAdmin(req, res) {
       return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
     }
     if (type === "settlement_batch_sessions") {
-      Flags.requireAdvanced();
       if (!actor.permissions.some(permission => ["stored_value.issue", "stored_value.charge"].includes(permission))) {
         M.fail("stored_value_permission_denied");
       }

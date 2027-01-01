@@ -19,20 +19,31 @@ function normalizeSession(studioId, row) {
   if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !title || title.length > 160) {
     M.fail("stored_value_session_invalid");
   }
-  M.money(row.originalPrice, { positive: true });
+  const originalPrice = row.originalPrice ?? null;
+  if (originalPrice !== null) M.money(originalPrice, { positive: true });
+  const startsAt = new Date(date + "T" + time + ":00+08:00").toISOString();
+  const endsAt = row.endsAt == null ? null : M.isoDate(row.endsAt);
+  if (endsAt && (Date.parse(endsAt) <= Date.parse(startsAt) ||
+      Date.parse(endsAt) - Date.parse(startsAt) > 86400000)) M.fail("stored_value_session_end_invalid");
   const headcount = row.headcount;
   if (headcount != null) {
     if (!Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100) M.fail("stored_value_session_headcount_invalid");
-    M.money(headcount * row.originalPrice, { positive: true });
+    if (originalPrice !== null) M.money(headcount * originalPrice, { positive: true });
   }
   return {
     id: createHash("sha256").update(JSON.stringify([studioId, date, time, title.normalize("NFKC").toLowerCase()])).digest("hex"),
-    date, time, title, originalPrice: row.originalPrice, ...(headcount == null ? {} : { headcount }),
-    startsAt: new Date(date + "T" + time + ":00+08:00").toISOString()
+    date, time, title, originalPrice, ...(headcount == null ? {} : { headcount }),
+    startsAt, ...(endsAt ? { endsAt } : {})
   };
 }
 
-async function importSessions(db, studioId, rows, actor, now, hostPersonId = null) {
+function dateOffset(date, offset) {
+  const instant = new Date(date + "T00:00:00Z");
+  instant.setUTCDate(instant.getUTCDate() + offset);
+  return instant.toISOString().slice(0, 10);
+}
+
+async function importSessions(db, studioId, rows, actor, now, hostPersonId = null, acceptOverlap = false) {
   if (!Array.isArray(rows) || !rows.length || rows.length > 200) M.fail("stored_value_session_import_limit");
   const days = new Map();
   for (const row of rows) {
@@ -54,9 +65,32 @@ async function importSessions(db, studioId, rows, actor, now, hostPersonId = nul
       if (session.headcount != null && settlement?.headcount != null && session.headcount !== settlement.headcount) {
         M.fail("stored_value_session_headcount_configured");
       }
-      if (settlement?.configuredPrice != null && settlement.configuredPrice !== session.originalPrice) {
+      if (session.originalPrice != null && settlement?.configuredPrice != null && settlement.configuredPrice !== session.originalPrice) {
         M.fail("stored_value_session_price_changed");
       }
+    }
+    const incoming = configured.map(({ session }) => session);
+    if (!acceptOverlap && incoming.some(session => session.endsAt)) {
+      const adjacent = new Set(incoming.flatMap(({ date }) => [-1, 1].map(offset => dayPath(studioId, dateOffset(date, offset)))));
+      for (const key of days.keys()) adjacent.delete(key);
+      const neighbors = await Promise.all([...adjacent].map(key => tx.get(key)));
+      const incomingIds = new Set(incoming.map(session => session.id));
+      const candidates = [...incoming, ...[...existing, ...neighbors]
+        .filter(day => day?.studioId === studioId)
+        .flatMap(day => day.sessions.filter(session => !incomingIds.has(session.id)))];
+      const conflicts = [];
+      for (const session of incoming) {
+        if (!session.endsAt) continue;
+        for (const other of candidates) {
+          if (session.id === other.id || other.status === "cancelled" || !other.endsAt) continue;
+          if (Date.parse(session.startsAt) < Date.parse(other.endsAt) && Date.parse(other.startsAt) < Date.parse(session.endsAt)) {
+            conflicts.push({ date: session.date, time: session.time, title: session.title,
+              otherDate: other.date, otherTime: other.time, otherTitle: other.title });
+            if (conflicts.length === 10) return { conflicts };
+          }
+        }
+      }
+      if (conflicts.length) return { conflicts };
     }
     const assignments = hostPersonId ? await prepareAssignments(tx, studioId, configured, hostPersonId, actor, now) : [];
     if (assignments.length + days.size > 499) M.fail("stored_value_session_import_limit");
@@ -65,7 +99,11 @@ async function importSessions(db, studioId, rows, actor, now, hostPersonId = nul
       const day = existing[index++];
       if (day && day.studioId !== studioId) M.fail("stored_value_scope_invalid");
       const combined = new Map((day?.sessions || []).map(session => [session.id, session]));
-      for (const [id, session] of imported) combined.set(id, { ...combined.get(id), ...session });
+      for (const [id, session] of imported) {
+        const prior = combined.get(id);
+        if (prior?.status === "cancelled" || prior?.titleEditedAt) continue;
+        combined.set(id, { ...prior, ...session, originalPrice: session.originalPrice ?? prior?.originalPrice ?? null });
+      }
       if (combined.size > 200) M.fail("stored_value_session_import_limit");
       tx.set(key, { studioId, date: imported.values().next().value.date,
         sessions: [...combined.values()].sort((a, b) => a.time.localeCompare(b.time)),
@@ -76,7 +114,48 @@ async function importSessions(db, studioId, rows, actor, now, hostPersonId = nul
   });
 }
 
-module.exports = { dayPath, importSessions };
+async function updateSessions(db, studioId, { rows, title, originalPrice, cancel, actor, now }) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > 200) M.fail("stored_value_session_import_limit");
+  const paths = [...new Set(rows.map(row => dayPath(studioId, row.date)))];
+  const nextTitle = typeof title === "string" ? title.trim() : null;
+  if (nextTitle !== null && (!nextTitle || nextTitle.length > 160 || rows.length !== 1)) M.fail("stored_value_session_invalid");
+  if (originalPrice != null) M.money(originalPrice, { positive: true });
+  return db.transact(async tx => {
+    const days = new Map(await Promise.all(paths.map(async path => [path, await tx.get(path)])));
+    const changes = await Promise.all(rows.map(async ({ date, sessionId }) => {
+      const day = days.get(dayPath(studioId, date));
+      const session = day?.studioId === studioId && day.sessions.find(item => item.id === sessionId);
+      if (!session || session.status === "cancelled") M.fail("stored_value_session_missing");
+      const settlement = await tx.get(settlementPath(studioId, sessionId));
+      if (!cancel && settlement?.report?.status) M.fail("stored_value_session_already_submitted");
+      if (!cancel && originalPrice != null && session.headcount != null) M.money(originalPrice * session.headcount, { positive: true });
+      const next = { ...session, ...(nextTitle === null ? {} : { title: nextTitle, titleEditedAt: now }),
+        ...(originalPrice == null ? {} : { originalPrice }), ...(cancel ? { status: "cancelled" } : {}) };
+      return { day, session, next, settlement };
+    }));
+    const hostViews = new Map();
+    for (const { day, session, next, settlement } of changes) {
+      day.sessions = day.sessions.map(item => item.id === session.id ? next : item);
+      if (!settlement?.hostPersonId) continue;
+      const path = hostDayPath(studioId, session.date, settlement.hostPersonId);
+      if (!hostViews.has(path)) hostViews.set(path, await tx.get(path));
+      const view = hostViews.get(path);
+      if (view) view.items = view.items.flatMap(item => item.id !== session.id ? [item] : cancel ? [] : [next]);
+    }
+    const settlementWrites = originalPrice != null && !cancel ? changes.filter(change => change.settlement?.hostPersonId).length : 0;
+    if (paths.length + hostViews.size + settlementWrites > 499) M.fail("stored_value_session_import_limit");
+    for (const { session, settlement } of changes) {
+      if (settlement?.hostPersonId && originalPrice != null && !cancel) {
+        tx.set(settlementPath(studioId, session.id), { ...settlement, configuredPrice: originalPrice });
+      }
+    }
+    for (const [path, view] of hostViews) if (view) tx.set(path, view);
+    for (const [path, day] of days) tx.set(path, { ...day, updatedBy: actor.personId, updatedAt: now });
+    return { updated: rows.length };
+  });
+}
+
+module.exports = { dayPath, importSessions, updateSessions };
 
 function settlementPath(studioId, sessionId) {
   if (!/^[a-f0-9]{64}$/.test(sessionId || "")) M.fail("stored_value_session_invalid");

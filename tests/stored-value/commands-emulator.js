@@ -480,3 +480,29 @@ test("card suspension blocks debit, resume restores eligibility, and close is ir
 });
 
 test.after(async () => { await app.delete(); });
+
+test("store can import unpriced sessions, confirm an overnight overlap, update prices and cancel", async () => {
+  const sessions = require("../../services/stored-value/debit-sessions");
+  const first = { date: "2027-06-21", time: "23:00", title: "夜場", headcount: 6, endsAt: "2027-06-21T17:00:00.000Z" };
+  const second = { date: "2027-06-22", time: "00:30", title: "晚場", headcount: 6, endsAt: "2027-06-21T18:00:00.000Z" };
+  const readDay = async date => (await db.doc(sessions.dayPath(STUDIO_ID, date)).get()).data();
+  await sessions.importSessions(adapter, STUDIO_ID, [first], actor, now);
+  assert.equal((await readDay(first.date)).sessions[0].originalPrice, null);
+
+  const warning = await sessions.importSessions(adapter, STUDIO_ID, [second], actor, now);
+  assert.equal(warning.conflicts[0].otherTitle, first.title);
+  assert.equal(await readDay(second.date), undefined);
+  await sessions.importSessions(adapter, STUDIO_ID, [second], actor, now, null, true);
+
+  const { id } = (await readDay(second.date)).sessions[0];
+  const rows = [{ date: second.date, sessionId: id }];
+  await sessions.updateSessions(adapter, STUDIO_ID, { rows, originalPrice: 1200, title: "新劇本", actor, now });
+  let saved = (await readDay(second.date)).sessions[0];
+  assert.equal(saved.id, id);
+  assert.equal(saved.title, "新劇本");
+  assert.equal(saved.originalPrice, 1200);
+  await sessions.updateSessions(adapter, STUDIO_ID, { rows, cancel: true, actor, now });
+  saved = (await readDay(second.date)).sessions[0];
+  assert.equal(saved.status, "cancelled");
+  assert.equal(saved.originalPrice, 1200);
+});

@@ -27,6 +27,7 @@ const permission = {
   reset_test_ledger: "stored_value.adjust",
   configure_settlement: "stored_value.issue", confirm_settlement: "stored_value.charge", return_settlement: "stored_value.charge",
   assign_debit_sessions: "stored_value.issue",
+  update_debit_sessions: "stored_value.issue",
   import_debit_sessions: "stored_value.issue",
   configure_program: "stored_value.issue", issue: "stored_value.issue", credit: "stored_value.adjust",
   debit: "stored_value.charge", reverse: "stored_value.adjust", refund_topup: "stored_value.adjust",
@@ -58,8 +59,7 @@ module.exports = async function storedValueAdminAction(req, res) {
       if (!Flags.staffNotificationsEnabled(session.data.lineUserId)) return send(res, 403, { success: false, error: "stored_value_notifications_not_enabled" });
       return send(res, 200, { success: true, result: await Notifications.markRead(selectStoredValueLedger(db, Flags.testMode()), studioId, null, body.id, now) });
     }
-    if (["configure_settlement", "confirm_settlement", "return_settlement", "assign_debit_sessions"].includes(action) ||
-        (action === "import_debit_sessions" && txt(body.hostPersonId))) Flags.requireAdvanced();
+    if (["configure_settlement", "confirm_settlement", "return_settlement"].includes(action)) Flags.requireAdvanced();
     let result;
     if (action === "configure_settlement") {
       const host = await resolveCanonicalPerson(db, body.hostPersonId);
@@ -70,9 +70,10 @@ module.exports = async function storedValueAdminAction(req, res) {
     if (action === "import_debit_sessions" || action === "assign_debit_sessions") {
       const host = txt(body.hostPersonId) ? await resolveCanonicalPerson(db, body.hostPersonId) : null;
       result = action === "import_debit_sessions"
-        ? await DebitSessions.importSessions(adapter, studioId, body.rows, actor, now, host?.id)
+        ? await DebitSessions.importSessions(adapter, studioId, body.rows, actor, now, host?.id, body.acceptOverlap === true)
         : await DebitSessions.assignSessions(adapter, studioId, { rows: body.rows, hostPersonId: host?.id, actor, now });
     }
+    if (action === "update_debit_sessions") result = await DebitSessions.updateSessions(adapter, studioId, { ...body, actor, now });
     if (action === "configure_program") result = await Commands.configureProgram(adapter, { ...body, studioId, actor, now });
     if (action === "issue") {
       if (body.createPerson === true && !txt(body.personId)) {
