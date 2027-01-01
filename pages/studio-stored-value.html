@@ -36,8 +36,9 @@
     .brand p{margin:4px 0 0;color:#5e5e5e}
     .overview,.home-nav,.member-search{box-shadow:none;padding:0}
     .overview .summary{gap:8px;font-size:14px}
-    .overview .summary>div{background:#f2f2f2;border-radius:14px;padding:12px;color:#555}
+    .overview .summary>div,#overviewDebitDetails{background:#f2f2f2;border-radius:14px;padding:12px;color:#555}
     .overview .summary strong{color:#111;font-size:clamp(17px,5vw,26px);line-height:1.12;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    #overviewDebitDetails{margin:0;border:0;text-align:left}
     .overview .refund-breakdown{display:grid;gap:4px;margin-top:8px;font-size:12px;color:#555}
     .home-nav .home-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
     .home-nav button,.home-row{background:#fff;color:#151515;border:1px solid #ddd;font-weight:700}
@@ -69,12 +70,9 @@
       <div>會員總人數 <strong id="overviewMembers">—</strong></div>
       <div>會員總餘額 <strong id="overviewBalance">—</strong></div>
       <div>今日儲值收款 <strong id="overviewReceipts">—</strong></div>
-      <div>今日消費扣款 <strong id="overviewDebit">—</strong>
-        <div class="refund-breakdown">
-          <span>已退回卡內 <b id="overviewRefund">—</b></span>
-          <span>今日淨扣款 <b id="overviewNetDebit">—</b></span>
-        </div>
-      </div>
+      <button type="button" id="overviewDebitDetails">今日淨扣款 <strong id="overviewNetDebit">—</strong>
+        <span class="refund-breakdown">查看扣款與退款明細 ›</span>
+      </button>
     </div>
   </section>
   <button type="button" class="home-row" id="pendingShortcut"><span>待確認申請<small>購卡、認領、儲值、扣抵</small></span><span><strong id="pendingCount">—</strong> 筆　›</span></button>
@@ -457,7 +455,12 @@
     loadCardTransactions(null, panel, false);
   }
   byId("allTransactions").onclick = openAllTransactions;
-  async function loadCardTransactions(cardId, panel, refundOnly) {
+  byId("overviewDebitDetails").onclick = () => {
+    const panel = byId("historyPanel");
+    openPanel(panel, "今日扣款與退款");
+    loadCardTransactions(null, panel, false, taipeiToday());
+  };
+  async function loadCardTransactions(cardId, panel, refundOnly, dateFilter = "") {
     const details = document.createElement("div");
     details.className = "transaction-details";
     const status = document.createElement("p");
@@ -466,7 +469,7 @@
     panel.replaceChildren(details, status, more);
     if (!refundOnly) {
       panel.prepend(button("搜尋會員交易", () => findMember("history"), "gray"));
-      if (cardId) panel.prepend(button("顯示全部交易", openAllTransactions, "gray"));
+      if (cardId || dateFilter) panel.prepend(button("顯示全部交易", openAllTransactions, "gray"));
     }
     let cursor = null;
     const isCurrent = () => activePanel === panel && (!cardId || selectedCard?.cardId === cardId) && details.parentElement === panel;
@@ -474,12 +477,13 @@
       more.hidden = true;
       status.textContent = "讀取中…";
       try {
-        const data = await request(adminUrl("transactions", { limit: "25", ...(cardId ? { cardId } : {}), ...cursor }));
+        const data = await request(adminUrl("transactions", { limit: "25", ...(cardId ? { cardId } : {}), ...(dateFilter ? { date: dateFilter } : {}), ...cursor }));
         if (!isCurrent()) return;
         cursor = data.next;
         for (const item of data.items) {
           const debit = item.type === "purchase_debit";
           if (refundOnly && !debit) continue;
+          if (dateFilter && !debit && item.type !== "purchase_reversal_credit") continue;
           const line = document.createElement("div");
           const label = transactionNames[item.type] || "交易";
           const date = new Date(item.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
@@ -509,7 +513,7 @@
         }
         status.textContent = details.childElementCount ? "" : refundOnly
           ? (cursor ? "這一頁沒有消費扣款，可繼續載入。" : "沒有消費扣款紀錄。")
-          : "沒有交易紀錄。";
+          : dateFilter ? (cursor ? "這一頁沒有扣款或退款，可繼續載入。" : "沒有扣款或退款紀錄。") : "沒有交易紀錄。";
         more.hidden = !cursor;
         more.textContent = "載入更多";
       } catch (error) {
@@ -597,7 +601,10 @@
     };
   });
   document.querySelectorAll("[data-money-jump]").forEach(control => {
-    control.onclick = () => openMemberOperation(control.dataset.moneyJump);
+    control.onclick = () => {
+      clearMemberSearch();
+      findMember(control.dataset.moneyJump);
+    };
   });
   byId("copyMemberLink").onclick = async () => {
     const link = new URL("studio-member-card.html", location.href);
@@ -630,8 +637,6 @@
       const purchaseDebits = Number(today.purchaseDebits || 0);
       const purchaseRefunds = Number(today.purchaseRefunds || 0);
       const formatToday = amount => todayIncomplete ? "待核對" : "NT$ " + amount.toLocaleString("zh-TW");
-      byId("overviewDebit").textContent = formatToday(purchaseDebits);
-      byId("overviewRefund").textContent = formatToday(purchaseRefunds);
       byId("overviewNetDebit").textContent = formatToday(purchaseDebits - purchaseRefunds);
       target.replaceChildren();
       if (daily.historicalBreakdownIncomplete || (daily.count > 0 && daily.cashReceived === undefined)) {

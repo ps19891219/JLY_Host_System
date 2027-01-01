@@ -100,6 +100,16 @@ module.exports = async function storedValueAdmin(req, res) {
         if (!card.exists || card.data().studioId !== studioId) M.fail("stored_value_card_missing");
         history = history.where("cardId", "==", cardId);
       }
+      const date = txt(query.date);
+      if (date) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) M.fail("stored_value_daily_date_invalid");
+        const start = new Date(date + "T00:00:00+08:00");
+        if (!Number.isFinite(start.getTime()) || Commands.taipeiAccountingDate(start.toISOString()) !== date) {
+          M.fail("stored_value_daily_date_invalid");
+        }
+        const end = new Date(start.getTime() + 86400000);
+        history = history.where("createdAt", ">=", start.toISOString()).where("createdAt", "<", end.toISOString());
+      }
       history = history.orderBy("createdAt", "desc").orderBy("operationId", "desc").limit(limit);
       const after = txt(query.after), afterId = txt(query.afterId);
       if (after || afterId) { M.isoDate(after); if (!afterId) M.fail("stored_value_transaction_cursor_invalid"); history = history.startAfter(after, afterId); }
