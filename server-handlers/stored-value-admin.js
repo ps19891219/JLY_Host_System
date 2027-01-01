@@ -28,12 +28,14 @@ module.exports = async function storedValueAdmin(req, res) {
     Flags.requireTesterSession(session.data);
     const query = req.query || {}, studioId = M.studioId(query.studio || query.studioId), identityDb = getFirestore();
     Flags.requireStudio(studioId);
-    Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data, "stored_value.view"));
+    const actor = Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data, "stored_value.view"));
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
     if (type === "notifications") return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
     if (type === "settlement_batch_sessions") {
-      await Access.authorize(identityDb, studioId, session.data, "stored_value.issue");
+      if (!actor.permissions.some(permission => ["stored_value.issue", "stored_value.charge"].includes(permission))) {
+        M.fail("stored_value_permission_denied");
+      }
       const dates = [...new Set(txt(query.dates).split(",").filter(Boolean))];
       if (!dates.length || dates.length > 200) M.fail("stored_value_session_import_limit");
       const refs = dates.map(date => db.doc(DebitSessions.dayPath(studioId, date)));

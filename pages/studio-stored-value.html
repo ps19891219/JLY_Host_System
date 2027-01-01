@@ -117,8 +117,9 @@
   <section id="settlementPanel" class="panel">
     <button type="button" class="gray" id="openDebitBatch">批次新增扣抵場次</button>
     <button type="button" class="gray" id="copyHostSettlementLink">複製主持人結算連結</button>
-    <label>場次日期<input type="date" id="settlementDate"></label>
-    <button type="button" class="gray" id="loadSettlementSessions">載入場次</button>
+    <div>場次日期（可多選、可跨月）<textarea id="settlementDate" aria-label="選擇結算場次日期"></textarea></div>
+    <button type="button" class="gray" id="loadSettlementSessions">載入選取日期的場次</button>
+    <button type="button" class="gray" id="assignLoadedSessions" hidden>批次指派已載入的場次</button>
     <label>選擇場次<select id="settlementSession"><option value="">請先載入場次</option></select></label>
     <details class="panel">
       <summary>設定人數與當班主持人</summary>
@@ -736,8 +737,18 @@
   const settlementDate = byId("settlementDate"), settlementSession = byId("settlementSession");
   const settlementSummary = byId("settlementSummary"), settlementHost = byId("settlementHost");
   const settlementMoney = value => "NT$ " + Number(value).toLocaleString("zh-TW");
+  settlementDate.value = taipeiToday();
+  window.JLYWorkScheduleDatePicker.mount(settlementDate);
+  let loadedSettlementSessions = [];
   function settlementSelection() {
-    return { date: settlementDate.value, sessionId: settlementSession.value };
+    return { date: settlementSession.selectedOptions[0]?.dataset.date || "", sessionId: settlementSession.value };
+  }
+  function clearSettlementSessions() {
+    loadedSettlementSessions = [];
+    byId("assignLoadedSessions").hidden = true;
+    settlementSession.replaceChildren(new Option("請先載入場次", ""));
+    byId("settlementHeadcount").value = "";
+    resetSettlementSummary();
   }
   function resetSettlementSummary(message = "") {
     settlementSummary.textContent = message;
@@ -801,33 +812,40 @@
       out.textContent = "已複製主持人結算連結。";
     } catch { prompt("請複製主持人結算連結。", link.href); }
   };
-  byId("openSettlement").onclick = () => {
-    settlementDate.value ||= taipeiToday();
-    openPanel(byId("settlementPanel"), "場次結算");
-  };
-  settlementDate.onchange = () => {
-    settlementSession.replaceChildren(new Option("請先載入場次", ""));
-    resetSettlementSummary();
-  };
+  byId("openSettlement").onclick = () => openPanel(byId("settlementPanel"), "場次結算");
+  settlementDate.addEventListener("input", clearSettlementSessions);
   settlementSession.onchange = () => {
     const option = settlementSession.selectedOptions[0];
     byId("settlementHeadcount").value = option?.dataset.headcount || "";
     return loadSettlementView();
   };
   byId("loadSettlementSessions").onclick = async () => {
-    const date = settlementDate.value;
-    if (!date) return;
-    settlementDate.onchange();
+    const control = byId("loadSettlementSessions");
+    const dates = settlementDate.value.split(/\s+/).filter(Boolean);
+    if (control.disabled) return;
+    clearSettlementSessions();
+    if (!dates.length || dates.length > 200) {
+      resetSettlementSummary("請從行事曆選擇 1 至 200 天。");
+      return;
+    }
+    control.disabled = true;
     try {
-      const { items } = await request(adminUrl("settlement_sessions", { date }));
-      if (settlementDate.value !== date) return;
-      settlementSession.replaceChildren(new Option(items.length ? "請選擇場次" : "當日沒有已匯入場次", ""));
+      const { items } = await request(adminUrl("settlement_batch_sessions", { dates: dates.join(",") }));
+      if (settlementDate.value.split(/\s+/).filter(Boolean).join(",") !== dates.join(",")) return;
+      loadedSettlementSessions = items;
+      settlementSession.replaceChildren(new Option(items.length ? "請選擇場次" : "所選日期沒有場次", ""));
       for (const item of items) {
-        const option = new Option(`${item.time}｜${item.title}`, item.id);
+        const option = new Option(`${item.date}｜${item.time}｜${item.title}`, item.id);
+        option.dataset.date = item.date;
         if (item.headcount != null) option.dataset.headcount = String(item.headcount);
         settlementSession.add(option);
       }
-    } catch { resetSettlementSummary("暫時無法讀取場次。"); }
+      byId("assignLoadedSessions").hidden = !items.length;
+      if (items.length) resetSettlementSummary(`已載入 ${dates.length} 天、共 ${items.length} 場。`);
+    } catch (error) {
+      resetSettlementSummary(error.message === "stored_value_session_import_limit"
+        ? "選取日期的場次超過 200 筆，請縮小日期範圍。" : "暫時無法讀取場次。");
+    } finally { control.disabled = false; }
   };
   byId("settlementHostName").oninput = () => settlementHost.replaceChildren(new Option("請先查找", ""));
   byId("findSettlementHost").onclick = async () => {
@@ -900,6 +918,21 @@
       batchHostStatus.textContent = candidates.length ? "會套用到所有勾選的場次。" : "找不到同名的既有身分。";
     } catch { batchHostStatus.textContent = "目前無法查找主持人。"; }
   };
+  function showExistingSessionsForAssignment(items) {
+    importPreview = items;
+    assignExistingSessions = true;
+    selectedImportSessions.clear();
+    renderImportPreview();
+    byId("debitBatchHostPanel").open = true;
+    out.textContent = items.length ? "勾選既有場次，再選擇要指派的主持人。" : "選取的日期沒有已建立場次。";
+  }
+  byId("assignLoadedSessions").onclick = () => {
+    if (importInFlight || !loadedSettlementSessions.length) return;
+    if (importPreview.length && !assignExistingSessions &&
+        !confirm("改為批次指派主持人？尚未建立的清單會清除。")) return;
+    byId("openDebitBatch").click();
+    showExistingSessionsForAssignment(loadedSettlementSessions);
+  };
   byId("loadDebitBatchExisting").onclick = async () => {
     if (importInFlight) return;
     const dates = dateInput.value.split(/\s+/).filter(Boolean);
@@ -914,12 +947,7 @@
     try {
       const { items } = await request(adminUrl("settlement_batch_sessions", { dates: dates.join(",") }));
       if (dateInput.value.split(/\s+/).filter(Boolean).join(",") !== dates.join(",")) return;
-      importPreview = items;
-      assignExistingSessions = true;
-      selectedImportSessions.clear();
-      renderImportPreview();
-      byId("debitBatchHostPanel").open = true;
-      out.textContent = items.length ? "勾選既有場次，再選擇要指派的主持人。" : "選取的日期沒有已建立場次。";
+      showExistingSessionsForAssignment(items);
     } catch (error) {
       out.textContent = error.message === "stored_value_session_import_limit"
         ? "這些日期的場次超過 200 筆，請縮小日期範圍。" : "目前無法載入既有場次。";

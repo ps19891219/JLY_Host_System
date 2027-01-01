@@ -197,3 +197,11 @@ test("hosts can be left unassigned on import and later assigned only to selected
   await S.importSessions(db, studio, [{ ...morning, time:"15:00" }], actor, now, "host-b");
   assert.deepEqual(docs.get(S.hostDayPath(studio, date, "host-b")).items.map(item => item.time), ["09:00", "15:00"]);
 });
+test("settlement loads multiple dates and keeps each selected session's own date", () => {
+  const page = read("pages/studio-stored-value.html");
+  assert.match(page, /JLYWorkScheduleDatePicker\.mount\(settlementDate\)/);
+  assert.match(page, /adminUrl\("settlement_batch_sessions", \{ dates: dates\.join/);
+  assert.match(page, /option\.dataset\.date = item\.date/);
+  assert.match(page, /date: settlementSession\.selectedOptions\[0\]\?\.dataset\.date/);
+  assert.match(page, /showExistingSessionsForAssignment\(loadedSettlementSessions\)/);
+});
