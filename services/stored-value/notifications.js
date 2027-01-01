@@ -37,4 +37,15 @@ async function markRead(db, studioId, lineUserId, id, now) {
   });
 }
 
-module.exports = { enqueue, list, markRead };
+async function markAllRead(db, studioId, lineUserId, now) {
+  if (!lineUserId) M.fail("stored_value_line_identity_required");
+  const unread = db.collection(collection).where("studioId", "==", studioId)
+    .where("audience", "==", audienceKey(studioId, lineUserId)).where("readAt", "==", null);
+  return db.runTransaction(async tx => {
+    const page = await tx.get(unread.limit(100));
+    for (const doc of page.docs) tx.update(doc.ref, { readAt: now });
+    return { marked: page.size };
+  });
+}
+
+module.exports = { enqueue, list, markRead, markAllRead };

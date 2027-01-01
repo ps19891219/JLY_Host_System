@@ -25,7 +25,7 @@
           button.className = "gray";
           const date = new Date(item.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
           const title = `${item.readAt ? "" : "未讀 · "}${labels[item.type] || "會員卡通知"}`;
-          if (panel.tagName === "SECTION") {
+          if (panel.tagName === "SECTION" || panel.classList.contains("member-inbox")) {
             button.classList.add("notification-item");
             const heading = document.createElement("strong");
             const timestamp = document.createElement("small");

@@ -7,8 +7,10 @@ const Flags = require("../services/stored-value/feature-flags");
 const Requests = require("../services/stored-value/requests");
 const RateLimit = require("../services/stored-value/rate-limit");
 const Commands = require("../services/stored-value/commands");
+const { resolveCanonicalPerson } = require("../services/play-history/access");
 const Access = require("../services/stored-value/access");
 const M = require("../services/stored-value/model");
+const DebitSessions = require("../services/stored-value/debit-sessions");
 const Notifications = require("../services/stored-value/notifications");
 
 const txt = value => String(value == null ? "" : value).trim();
@@ -38,7 +40,21 @@ module.exports = async function storedValueMember(req, res) {
     const program = Commands.assertProgram(programSnap.exists ? programSnap.data() : null, studioId, { requireActive: true });
     const publicProgram = Commands.programView(program);
 
+    const hostPersonId = async () => {
+      if (session.data.provisional || !txt(session.data.profileId)) M.fail("stored_value_host_access_denied");
+      return (await resolveCanonicalPerson(identityDb, session.data.profileId)).id;
+    };
     if (req.method === "GET") {
+      if (txt(query.type) === "host_sessions") {
+        const personId = await hostPersonId();
+        const day = (await db.doc(DebitSessions.hostDayPath(studioId, txt(query.date), personId)).get()).data();
+        return send(res, 200, { success: true, items: day?.studioId === studioId && day.hostPersonId === personId ? day.items : [] });
+      }
+      if (txt(query.type) === "host_settlement") {
+        const view = await DebitSessions.settlementView(createFirestoreAdapter(db), studioId, txt(query.date), txt(query.sessionId), await hostPersonId());
+        return send(res, 200, { success: true, view });
+      }
+
       if (txt(query.type) === "notifications") {
         if (!lineUserId) M.fail("stored_value_line_identity_required");
         return send(res, 200, { success: true, ...await Notifications.list(db, studioId, lineUserId) });
@@ -56,7 +72,8 @@ module.exports = async function storedValueMember(req, res) {
           return snapshot.docs.map(doc => {
             const item = doc.data();
             return { id: doc.id, kind: item.kind || fallback, status: item.status, createdAt: item.createdAt,
-              amount: item.amount ?? item.quotedAmount ?? null };
+              amount: item.amount ?? item.quotedAmount ?? null,
+              ...(fallback === "debit" ? { note: item.note || "", sessionStartsAt: item.sessionStartsAt ?? null } : {}) };
           });
         }));
         const items = rows.flat().sort((left, right) => right.createdAt.localeCompare(left.createdAt));
@@ -68,6 +85,11 @@ module.exports = async function storedValueMember(req, res) {
       if (link.studioId !== studioId) M.fail("stored_value_scope_invalid");
       if (link.status === "pending") return send(res, 200, { success: true, state: "pending", studioId, program: publicProgram });
       if (link.status !== "active") return send(res, 200, { success: true, state: "unbound", studioId, program: publicProgram });
+      if (txt(query.type) === "debit_sessions") {
+        const snapshot = await db.doc(DebitSessions.dayPath(studioId, query.date)).get();
+        const day = snapshot.data();
+        return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions : [] });
+      }
       if (txt(query.type) === "transactions") {
         const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
         let history = db.collection("storedValueTransactionViews").where("studioId", "==", studioId)
@@ -86,6 +108,13 @@ module.exports = async function storedValueMember(req, res) {
     if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return send(res, 405, { success: false, error: "method_not_allowed" }); }
     Flags.requireMutations();
     const action = txt(body.action), adapter = createFirestoreAdapter(db), now = new Date().toISOString();
+    if (action === "submit_host_settlement") {
+      const result = await DebitSessions.submitSettlement(adapter, studioId, { ...body, hostPersonId: await hostPersonId(), now });
+      return send(res, 200, { success: true, ...result });
+    }
+    if (action === "read_all_notifications") {
+      return send(res, 200, { success: true, ...await Notifications.markAllRead(db, studioId, lineUserId, now) });
+    }
     if (action === "read_notification") {
       if (!lineUserId) M.fail("stored_value_line_identity_required");
       return send(res, 200, { success: true, ...await Notifications.markRead(db, studioId, lineUserId, body.id, now) });
@@ -101,7 +130,11 @@ module.exports = async function storedValueMember(req, res) {
       await RateLimit.consumeClaimAttempt(db, { studioId, lineUserId, now });
       return send(res, 200, { success: true, studioId, ...await Requests.createClaimRequest(adapter, { studioId, lineUserId, memberNumber: body.memberNumber, operationId: body.operationId, now, displayName: session.data.displayName, claimedName }) });
     }
-    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, note: body.note, originalPrice: body.originalPrice }) });
+    if (action === "request_debit" && !txt(body.sessionId)) {
+      if (!txt(body.note) || body.originalPrice == null) M.fail("stored_value_consumption_item_required");
+      M.isoDate(body.sessionStartsAt);
+    }
+    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, sessionId: body.sessionId, sessionDate: body.sessionDate, expectedPrice: body.expectedPrice, note: body.note, originalPrice: body.originalPrice, sessionStartsAt: body.sessionStartsAt }) });
     if (action === "member_application") return send(res, 200, { success: true, studioId, ...await Requests.createMemberApplication(adapter, { studioId, lineUserId, operationId: body.operationId, now, name: body.name, contact: body.contact, note: body.note }) });
     if (action === "rebind") {
       await RateLimit.consumeClaimAttempt(db, { studioId, lineUserId, now });

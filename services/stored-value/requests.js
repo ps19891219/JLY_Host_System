@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const M = require("./model");
 const Commands = require("./commands");
+const DebitSessions = require("./debit-sessions");
 const Notifications = require("./notifications");
 
 const txt = value => String(value == null ? "" : value).trim();
@@ -52,7 +53,7 @@ async function createClaimRequest(db, { studioId, lineUserId, memberNumber, oper
   });
 }
 
-async function createDebitRequest(db, { studioId, cardId, lineUserId, operationId, now, note = "", originalPrice = null }) {
+async function createDebitRequest(db, { studioId, cardId, lineUserId, operationId, now, note = "", originalPrice = null, sessionStartsAt = null, sessionId = null, sessionDate = null, expectedPrice = null }) {
   const scope = M.studioId(studioId), line = txt(lineUserId);
   M.isoDate(now); if (!line) M.fail("stored_value_line_identity_required");
   const id = requestId("debit", scope, line, operationId);
@@ -65,10 +66,36 @@ async function createDebitRequest(db, { studioId, cardId, lineUserId, operationI
     if (!card || card.studioId !== scope || card.claimedLineUserId !== line) M.fail("stored_value_card_access_denied");
     if (old) return { id, status: old.status, idempotent: true };
     if (!M.isEffective(card, now, scope)) M.fail("stored_value_card_not_effective");
+    let settlementPath, settlement;
+    if (sessionId) {
+      const day = await tx.get(DebitSessions.dayPath(scope, sessionDate));
+      const session = day?.studioId === scope && day.sessions.find(candidate => candidate.id === sessionId);
+      if (!session) M.fail("stored_value_session_missing");
+      settlementPath = DebitSessions.settlementPath(scope, sessionId);
+      settlement = await tx.get(settlementPath);
+      if (settlement?.report?.status) M.fail("stored_value_session_already_submitted");
+      if ((settlement?.requestIds || []).length >= 150) M.fail("stored_value_session_request_limit");
+      const priorId = settlement?.requestByCard?.[cardId];
+      if (priorId) {
+        const prior = await tx.get(path("storedValueDebitRequests", priorId));
+        if (prior && ["pending", "approved"].includes(prior.status)) M.fail("stored_value_session_card_already_requested");
+      }
+      if (session.originalPrice !== expectedPrice || (settlement?.configuredPrice != null && settlement.configuredPrice !== expectedPrice)) M.fail("stored_value_session_price_changed");
+      note = session.title;
+      originalPrice = session.originalPrice;
+      sessionStartsAt = session.startsAt;
+    }
     const item = txt(note).slice(0, 160);
     if (originalPrice !== null && !item) M.fail("stored_value_consumption_item_required");
     const quotedAmount = originalPrice === null ? null : M.exactDiscountAmount(originalPrice, program.discountBasisPoints);
-    const row = { id, studioId: scope, cardId, lineUserId: line, note: item, originalPrice, quotedAmount, status: "pending", createdAt: now };
+    const startsAt = sessionStartsAt == null ? null : M.isoDate(sessionStartsAt);
+    const row = { id, studioId: scope, cardId, lineUserId: line, note: item, sessionId, sessionStartsAt: startsAt, originalPrice, quotedAmount, status: "pending", createdAt: now };
+    if (sessionId) {
+      row.holderName = card.holderName || "";
+      row.memberNumber = card.memberNumber || "";
+      tx.set(settlementPath, { ...settlement, studioId: scope, sessionId, date: sessionDate,
+        requestIds: [...(settlement?.requestIds || []), id], requestByCard: { ...settlement?.requestByCard, [cardId]: id } });
+    }
     const action = { id, type: "stored_value_debit_review", responsibleStudioId: scope, status: "pending", source: { type: "storedValueDebitRequests", id }, target: { type: "storedValueCards", id: cardId }, createdAt: now };
     tx.create(path("storedValueDebitRequests", id), row);
     Notifications.enqueue(tx, { studioId: scope, eventId: id, type: "debit_request", targetId: id, now });

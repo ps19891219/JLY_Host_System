@@ -1,6 +1,7 @@
 "use strict";
 
 const M = require("./model");
+const DebitSessions = require("./debit-sessions");
 const Notifications = require("./notifications");
 const Commands = require("./commands");
 
@@ -58,7 +59,7 @@ async function approveClaim(db, { studioId, requestId, operationId, actor, now }
   });
 }
 
-async function approveDebitRequest(db, { studioId, requestId, operationId, actor, now, amount, originalPrice, workId = null, discountPolicyId }) {
+async function approveDebitRequest(db, { studioId, requestId, operationId, actor, now, amount, originalPrice, workId = null, discountPolicyId, adjustment = 0, adjustmentReason = "" }) {
   const scope = requireActor(actor, "stored_value.charge", studioId), rawOperationId = M.validateOperationId(operationId);
   M.isoDate(now);
   return db.transact(async tx => {
@@ -69,13 +70,17 @@ async function approveDebitRequest(db, { studioId, requestId, operationId, actor
     if (!request || request.studioId !== scope || !action || action.responsibleStudioId !== scope) M.fail("stored_value_debit_request_missing");
     if (request.status === "approved") return { cardId: request.cardId, transactionId: request.transactionId, balance: request.balanceAfter, status: "approved", idempotent: true };
     if (request.status !== "pending") M.fail("stored_value_debit_request_not_pending");
+    if (request.sessionId) {
+      const settlement = await tx.get(DebitSessions.settlementPath(scope, request.sessionId));
+      if (settlement?.hostPersonId && settlement.report?.status !== "submitted") M.fail("stored_value_session_submission_required");
+    }
     if (request.originalPrice != null) {
       originalPrice = request.originalPrice;
       workId = request.note;
       amount = request.quotedAmount ?? amount;
     }
-    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId, calculateDiscount: request.originalPrice != null });
-    tx.set(requestPath, { ...request, status: "approved", approvedAt: now, approvedBy: actor.personId, operationId: rawOperationId, transactionId: result.transactionId, amount, originalPrice, balanceAfter: result.balance });
+    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId, calculateDiscount: request.originalPrice != null, adjustment, adjustmentReason });
+    tx.set(requestPath, { ...request, status: "approved", approvedAt: now, approvedBy: actor.personId, operationId: rawOperationId, transactionId: result.transactionId, amount: amount - adjustment, originalPrice, adjustment, adjustmentReason, balanceAfter: result.balance });
     tx.set(path("pendingActions", requestId), resolvedAction(action, "accepted", actor, now));
     tx.set(path("pendingActionStudioViews", scope), withoutPending(pending, requestId, now, scope));
     return { ...result, status: "approved" };

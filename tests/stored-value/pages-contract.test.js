@@ -66,3 +66,93 @@ test("staff opens Studio-wide history by default and can filter to one member", 
   assert.ok(indexes.some(index => index.collectionGroup === "storedValueAdminTransactionViews"
     && index.fields.map(field => field.fieldPath).join(",") === "studioId,createdAt,operationId"));
 });
+test("player can collapse localized history and view only pending applications", () => {
+  const page = read("pages/studio-member-card.html");
+  assert.match(page, /<details[^>]*id="historyPanel"/);
+  assert.match(page, /purchase_reversal_credit:'消費退款'/);
+  assert.match(page, /items\.filter\(item => item\.status === 'pending'\)/);
+});
+test("mark-all notification writes are bounded and use the signed member audience", async () => {
+  const notifications = require("../../services/stored-value/notifications");
+  const clauses = [], updates = [];
+  const query = {
+    where(...clause) { clauses.push(clause); return this; },
+    limit(value) { assert.equal(value, 100); return this; }
+  };
+  const db = {
+    collection(name) { assert.equal(name, "storedValueNotificationOutbox"); return query; },
+    runTransaction: fn => fn({
+      async get(value) { assert.equal(value, query); return { docs: [{ ref: "notice" }], size: 1 }; },
+      update(ref, patch) { updates.push([ref, patch]); }
+    })
+  };
+  const now = "2027-01-01T00:00:00.000Z";
+  assert.deepEqual(await notifications.markAllRead(db, "kaiwei-private", "U-demo", now), { marked: 1 });
+  assert.deepEqual(clauses, [
+    ["studioId", "==", "kaiwei-private"],
+    ["audience", "==", require("../../services/stored-value/model").lineKey("kaiwei-private", "U-demo")],
+    ["readAt", "==", null]
+  ]);
+  assert.deepEqual(updates, [["notice", { readAt: now }]]);
+});
+test("debit requests carry Taiwan session start time to staff review", () => {
+  const player = read("pages/studio-member-card.html");
+  assert.match(player, /id="debitSessionStart" type="datetime-local"/);
+  assert.match(player, /debitSessionStart'\)\.value \+ '\+08:00'/);
+  assert.match(player, /找不到場次？手動輸入/);
+  assert.match(read("server-handlers/stored-value-member.js"), /sessionStartsAt: body.sessionStartsAt/);
+  assert.match(read("services/stored-value/requests.js"), /sessionStartsAt: startsAt/);
+  assert.match(read("pages/studio-stored-value.html"), /session.textContent = debitSessionLabel\(detail\)/);
+});
+test("bulk debit sessions keep same-day showtimes separate and reject duplicate rows", async () => {
+  const { dayPath, importSessions } = require("../../services/stored-value/debit-sessions");
+  const saved = new Map();
+  const db = { transact: callback => callback({
+    get: async key => saved.get(key), set: (key, value) => saved.set(key, value)
+  }) };
+  const studio = "kaiwei-private", date = "2027-01-01";
+  const morning = { date, time:"09:00", title:"溫床", originalPrice:1000 };
+  const evening = { ...morning, time:"19:00", originalPrice:1200 };
+  const actor = { personId:"test-staff" }, now = "2027-01-01T00:00:00.000Z";
+  await importSessions(db, studio, [evening, morning], actor, now);
+  assert.deepEqual(saved.get(dayPath(studio, date)).sessions.map(item => [item.time, item.originalPrice]), [
+    ["09:00", 1000], ["19:00", 1200]
+  ]);
+  assert.equal(saved.get(dayPath(studio, date)).sessions[1].startsAt, "2027-01-01T11:00:00.000Z");
+  await assert.rejects(importSessions(db, studio, [morning, morning], actor, now), /stored_value_session_duplicate/);
+  await importSessions(db, studio, [{ ...evening, originalPrice:1300 }], actor, now);
+  assert.equal(saved.get(dayPath(studio, date)).sessions[1].originalPrice, 1300);
+  assert.throws(() => dayPath(studio, "2027-02-30"), /stored_value_session_date_invalid/);
+});
+test("assigned host can submit calculated settlement but staff confirmation requires approved card debits", async () => {
+  const sessions = require("../../services/stored-value/debit-sessions");
+  const studio = "kaiwei-private", date = "2027-01-01", now = "2027-01-01T11:00:00.000Z";
+  const docs = new Map();
+  const db = { transact: async callback => callback({
+    get: async key => docs.get(key),
+    set: (key, value) => docs.set(key, value)
+  }) };
+  const actor = { personId: "owner" }, hostPersonId = "shift-host";
+  await sessions.importSessions(db, studio, [{ date, time:"19:00", title:"溫床", originalPrice:1000 }], actor, now);
+  const [session] = docs.get(sessions.dayPath(studio, date)).sessions;
+  const sessionId = session.id, path = sessions.settlementPath(studio, sessionId);
+  await sessions.configureSettlement(db, studio, { date, sessionId, headcount:6, hostPersonId, actor, now });
+  const requests = ["first", "second"];
+  docs.get(path).requestIds = requests;
+  for (const id of requests) docs.set("storedValueDebitRequests/" + id,
+    { id, studioId:studio, sessionId, originalPrice:1000, quotedAmount:900, status:"pending" });
+  assert.deepEqual(docs.get(sessions.hostDayPath(studio, date, hostPersonId)).items.map(item => item.id), [sessionId]);
+  await assert.rejects(sessions.settlementView(db, studio, date, sessionId, "another-host"), /stored_value_host_access_denied/);
+  const view = await sessions.settlementView(db, studio, date, sessionId, hostPersonId);
+  assert.equal(view.otherExpected, 4000);
+  assert.equal(view.cardTotal, 1800);
+  const payload = { date, sessionId, hostPersonId, cashReceived:3800, transferReceived:0, cashCount:4, transferCount:0, now };
+  await assert.rejects(sessions.submitSettlement(db, studio, payload), /stored_value_settlement_difference_reason_required/);
+  await sessions.submitSettlement(db, studio, { ...payload, adjustments:[{player:"第 4 位", amount:-200, reason:"補償"}] });
+  assert.equal(docs.get(path).report.otherExpected, 3800);
+  await assert.rejects(sessions.confirmSettlement(db, studio, { date, sessionId, actor, now }), /stored_value_session_debits_pending/);
+  for (const id of requests) Object.assign(docs.get("storedValueDebitRequests/" + id), {status:"approved", amount:900});
+  assert.equal((await sessions.confirmSettlement(db, studio, { date, sessionId, actor, now })).status, "settled");
+  assert.equal(docs.get(path).report.cardTotal, 1800);
+  assert.equal((await sessions.confirmSettlement(db, studio, { date, sessionId, actor, now })).idempotent, true);
+});

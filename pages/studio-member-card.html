@@ -8,6 +8,13 @@
   <style>
     *{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#202838;font:16px system-ui,-apple-system,sans-serif}.wrap{max-width:560px;margin:auto;padding:18px 14px 42px}.rainbow{border-radius:22px;padding:24px;color:#fff;background:linear-gradient(135deg,#ef476f,#f7b32b,#45b69c,#4361ee,#9b5de5);box-shadow:0 14px 32px #4361ee33}.balance{font-size:34px;font-weight:800}.panel{background:#fff;border-radius:18px;padding:16px;margin-top:14px;box-shadow:0 3px 14px #26344a0d}.muted{color:#697386}.hidden{display:none!important}input,textarea,button{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin-top:9px;border:1px solid #d4dae4;border-radius:11px}button{background:#273b5a;color:#fff;cursor:pointer}button.gray{background:#fff;color:#273b5a}.line{background:#06c755;border-color:#06c755}.transaction{padding:10px 0;border-top:1px solid #edf0f5;display:flex;justify-content:space-between;gap:12px}.transaction:first-child{border-top:0}.positive{color:#137b51}.negative{color:#ad3544}.artwork-note{font-size:12px;opacity:.9}
     .kaiwei-card-artwork img{display:block;width:100%;height:auto;border-radius:12px}
+    .transaction{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:5px 12px;padding:12px 0}
+    .transaction small,.balance-after{color:#697386;font-size:13px}
+    .transaction small{display:block;margin-top:3px;overflow-wrap:anywhere}
+    .transaction-amount{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .member-inbox .notification-item{display:grid;gap:3px;text-align:left;margin-top:8px}
+    .member-inbox .notification-item small{color:#697386}
+    #historyPanel summary,#storedValueInbox summary{font-weight:700;cursor:pointer}
   </style>
 </head>
 <body>
@@ -45,7 +52,19 @@
     <p>會員編號 <strong id="number"></strong></p>
     <div>目前可用餘額</div><div class="balance" id="balance">—</div><p id="benefit">會員權益依工作室方案為準</p>
     <details><summary>會員卡狀態</summary><p>開始使用：<span id="activation"></span></p><p>付款狀態：<span id="payment"></span></p></details>
-    <button id="openTopup">我要儲值</button><button id="debitButton">我要扣抵</button><button id="historyButton" class="gray">查看完整明細</button><p class="muted">送出只建立待確認申請，店家確認後才會更新餘額。</p>
+    <button id="openTopup">我要儲值</button><button id="debitButton">我要扣抵</button><button id="historyButton" class="gray">查看交易紀錄</button><p class="muted">送出只建立待確認申請，店家確認後才會更新餘額。</p>
+    <form id="debitForm" class="hidden">
+      <div id="listedDebitFields"><label>遊玩日期（台灣時間）<input id="debitDate" type="date" required></label>
+      <label>選擇場次<select id="debitSession" required><option value="">請先選擇日期</option></select></label>
+      <p id="debitSessionStatus" role="status"></p></div>
+      <div id="manualDebitFields" class="hidden">
+        <label>劇本名稱或消費項目<input id="debitItem" maxlength="160"></label>
+        <label>開場日期與時間（台灣時間）<input id="debitSessionStart" type="datetime-local"></label>
+        <label>消費原價<input id="debitOriginalPrice" type="number" min="1" step="1" inputmode="numeric"></label>
+      </div>
+      <button type="button" class="gray" id="switchDebitMode">找不到場次？手動輸入</button>
+      <button type="submit" id="sendDebit">確認扣抵內容</button>
+    </form>
     <div id="topupForm" class="hidden">
       <label>儲值金額<input id="topupAmount" type="number" min="1" step="1" inputmode="numeric"></label>
       <p id="topupPaymentText" style="white-space:pre-line"></p>
@@ -56,13 +75,34 @@
   </section>
   <section class="panel hidden" id="progressPanel">
     <h2>申請進度</h2>
-    <button type="button" class="gray" id="loadProgress">查看最新申請</button>
+    <button type="button" class="gray" id="loadProgress">查看待審核申請</button>
     <div id="progressList" role="status"></div>
   </section>
-  <section class="panel hidden" id="historyPanel"><h2 id="historyTitle">近期交易</h2><div id="transactions"></div><button id="loadMoreButton" class="gray hidden">載入更多</button></section>
-  <details id="storedValueInbox" class="panel" hidden>
+  <details class="panel hidden" id="historyPanel"><summary id="historyTitle">交易紀錄</summary><div id="transactions"></div><button id="loadMoreButton" class="gray hidden">載入更多</button></details>
+  <details id="storedValueInbox" class="panel member-inbox" hidden>
     <summary>🔔 通知｜未讀 <strong id="storedValueUnread">—</strong></summary>
+    <button type="button" class="gray hidden" id="readAllNotifications">全部標為已讀</button>
+    <p id="notificationStatus" role="status"></p>
     <div id="storedValueNotificationList" role="status"></div>
+  </details>
+  <details id="hostSettlementPanel" class="panel hidden">
+    <summary>當班主持人結算</summary>
+    <label>場次日期<input id="hostSettlementDate" type="date"></label>
+    <button type="button" class="gray" id="loadHostSessions">查看我的場次</button>
+    <label>選擇場次<select id="hostSettlementSession"><option value="">請先載入場次</option></select></label>
+    <div id="hostSettlementSummary" role="status"></div>
+    <form id="hostSettlementForm" class="hidden">
+      <label>現金人數<input id="hostCashCount" type="number" min="0" step="1" required></label>
+      <label>現金實收<input id="hostCashReceived" type="number" min="0" step="1" required></label>
+      <label>轉帳人數<input id="hostTransferCount" type="number" min="0" step="1" required value="0"></label>
+      <label>轉帳實收<input id="hostTransferReceived" type="number" min="0" step="1" required value="0"></label>
+      <label>個別優惠或補償（選填，每列填姓名、折減金額和原因，以逗號分隔）
+        <textarea id="hostAdjustments" placeholder="王小明,200,店家補償" rows="2"></textarea>
+      </label>
+      <p id="hostSettlementEstimate" role="status"></p>
+      <label>實收有差額時請註明原因<input id="hostDifferenceReason" maxlength="160"></label>
+      <button id="submitHostSettlement" type="submit">送出給店家確認</button>
+    </form>
   </details>
   <details id="installCardApp" class="panel" hidden>
     <summary>加入手機主畫面</summary>
@@ -132,15 +172,16 @@
     try {
       const { items } = await api('GET', null, 'type=requests');
       const labels = { purchase:'首次購卡', application:'會員申請', claim:'會員認領', topup:'儲值', debit:'扣抵' };
-      const statuses = { pending:'待確認', approved:'已完成', rejected:'未通過', canceled:'已取消', cancelled:'已取消' };
+      const pending = items.filter(item => item.status === 'pending');
       target.replaceChildren();
-      for (const item of items) {
+      for (const item of pending) {
         const row = document.createElement('p');
         const amount = item.amount == null ? '' : `｜NT$ ${item.amount.toLocaleString('zh-TW')}`;
-        row.textContent = `${labels[item.kind] || '會員申請'}｜${statuses[item.status] || '處理中'}${amount}｜${new Date(item.createdAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}`;
+        const session = item.sessionStartsAt ? `｜${item.note || ''} 開場 ${transactionDate.format(new Date(item.sessionStartsAt))}` : '';
+        row.textContent = `${labels[item.kind] || '會員申請'}｜待確認${amount}${session}｜${new Date(item.createdAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}`;
         target.append(row);
       }
-      if (!items.length) target.textContent = '目前沒有申請。';
+      if (!pending.length) target.textContent = '目前沒有待審核申請。';
     } catch {
       target.textContent = '暫時無法讀取申請，請稍後重試。';
     } finally {
@@ -149,14 +190,87 @@
   };
   async function api(method,body,suffix=''){const params=new URLSearchParams(suffix.startsWith('?')?suffix.slice(1):suffix);params.set('studio',studioId);const url='/api/stored-value-member?'+params.toString();const payload=body?{...body,studioId}:undefined;const response=await fetch(url,{method,headers:{Accept:'application/json','Content-Type':'application/json'},cache:'no-store',body:payload?JSON.stringify(payload):undefined}),data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'member_card_failed');error.status=response.status;throw error}return data}
   function renderProgram(program={}){byId('programName').textContent=program.name||'工作室儲值會員卡';const basis=Number(program.discountBasisPoints);byId('benefit').textContent=Number.isSafeInteger(basis)&&basis>=0&&basis<=10000?`會員優惠：原價的 ${(basis/100).toLocaleString('zh-TW')}%（尾數依工作室規則）`:'會員權益依工作室方案為準';if(program.memberNumberPrefix)byId('memberNumber').placeholder=`例如 ${program.memberNumberPrefix}-XXXXXXXX`}
-  function renderTransactions(items){const target=byId('transactions');target.replaceChildren();if(!items.length){target.textContent='目前沒有交易紀錄。';return}items.forEach(item=>{const row=document.createElement('div'),label=document.createElement('span'),amount=document.createElement('strong');row.className='transaction';label.textContent=(item.type||'交易')+'｜'+new Date(item.createdAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'});const credit=['initial_credit','legacy_opening_balance','topup_credit','purchase_reversal_credit'].includes(item.type);amount.className=credit?'positive':'negative';amount.textContent=(credit?'+':'-')+'NT$ '+Number(item.amount||0).toLocaleString('zh-TW');row.append(label,amount);target.append(row)})}
+  const transactionLabels = {
+    initial_credit:'首次購卡', legacy_opening_balance:'舊卡補登', topup_credit:'會員儲值',
+    purchase_debit:'消費扣款', purchase_reversal_credit:'消費退款', topup_refund_debit:'儲值退款'
+  };
+  const transactionDate = new Intl.DateTimeFormat('zh-TW', {
+    dateStyle:'medium', timeStyle:'short', timeZone:'Asia/Taipei'
+  });
+  const formatMoney = amount => 'NT$ ' + Number(amount).toLocaleString('zh-TW');
+  function renderTransactions(items) {
+    const target = byId('transactions');
+    target.replaceChildren();
+    if (!items.length) target.textContent = '目前沒有交易紀錄。';
+    for (const item of items) {
+      const row = document.createElement('div'), info = document.createElement('div');
+      const title = document.createElement('strong'), date = document.createElement('small');
+      const values = document.createElement('div'), amount = document.createElement('strong');
+      row.className = 'transaction';
+      title.textContent = transactionLabels[item.type] || '會員卡交易';
+      date.textContent = [transactionDate.format(new Date(item.createdAt)), item.workId].filter(Boolean).join(' · ');
+      info.append(title, date);
+      values.className = 'transaction-amount';
+      const debit = ['purchase_debit', 'topup_refund_debit'].includes(item.type);
+      amount.className = debit ? 'negative' : 'positive';
+      amount.textContent = (debit ? '−' : '+') + formatMoney(item.amount);
+      values.append(amount);
+      if (item.balanceAfter != null) {
+        const remaining = document.createElement('small');
+        remaining.textContent = '餘額 ' + formatMoney(item.balanceAfter);
+        values.append(remaining);
+      }
+      row.append(info, values);
+      target.append(row);
+    }
+  }
+  let manualDebit = false;
+  function setDebitMode(manual) {
+    manualDebit = manual;
+    show(byId('listedDebitFields'), !manual);
+    show(byId('manualDebitFields'), manual);
+    for (const id of ['debitDate', 'debitSession']) byId(id).required = !manual;
+    for (const id of ['debitItem', 'debitSessionStart', 'debitOriginalPrice']) byId(id).required = manual;
+    byId('switchDebitMode').textContent = manual ? '返回選擇場次' : '找不到場次？手動輸入';
+  }
+  byId('switchDebitMode').onclick = () => setDebitMode(!manualDebit);
+  const debitSessions = new Map();
+  let debitDateVersion = 0;
+  function resetDebitSessions(placeholder) {
+    debitSessions.clear();
+    byId('debitSession').replaceChildren(new Option(placeholder, ''));
+  }
+  byId('debitDate').onchange = async () => {
+    const date = byId('debitDate').value, version = ++debitDateVersion;
+    const status = byId('debitSessionStatus');
+    resetDebitSessions(date ? '讀取中…' : '請先選擇日期');
+    status.textContent = '';
+    if (!date) return;
+    try {
+      const {items} = await api('GET', null, new URLSearchParams({type:'debit_sessions', date}).toString());
+      if (version !== debitDateVersion) return;
+      resetDebitSessions(items.length ? '請選擇場次' : '這天沒有開放扣抵的場次');
+      for (const session of items) {
+        debitSessions.set(session.id, session);
+        byId('debitSession').add(new Option(`${session.time}｜${session.title}｜${formatMoney(session.originalPrice)}`, session.id));
+      }
+    } catch {
+      if (version !== debitDateVersion) return;
+      resetDebitSessions('請重新選擇日期');
+      status.textContent = '暫時無法讀取場次，請重試。';
+    }
+  };
   let pendingDebit;
   async function requestDebit(card, program) {
-    const control = byId('debitButton');
-    if (control.disabled) return;
-    const note = prompt('劇本名稱或消費項目')?.trim();
-    if (!note) return;
-    const originalPrice = Number(prompt('請輸入消費原價（整數元）'));
+    const control = byId('sendDebit'), form = byId('debitForm');
+    if (control.disabled || !form.reportValidity()) return;
+    const session = manualDebit ? {
+      title: byId('debitItem').value.trim(),
+      originalPrice: Number(byId('debitOriginalPrice').value),
+      startsAt: new Date(byId('debitSessionStart').value + '+08:00').toISOString()
+    } : debitSessions.get(byId('debitSession').value);
+    if (!session?.title) { state.textContent = '請選擇場次或輸入劇本名稱。'; return; }
+    const { title: note, originalPrice, startsAt: sessionStartsAt } = session;
     const rate = program?.discountBasisPoints;
     if (!Number.isSafeInteger(originalPrice) || originalPrice <= 0 || !Number.isSafeInteger(rate)) {
       state.textContent = '請輸入有效的原價。';
@@ -166,17 +280,25 @@
     const amount = product % 10000n === 0n ? Number(product / 10000n) : null;
     const quote = amount === null ? '折後有小數，實扣金額由店家確認。' :
       `實扣 NT$ ${amount}｜${amount > card.balance ? '目前餘額不足' : '預計剩餘 NT$ ' + (card.balance - amount)}`;
-    if (!confirm(`原價 NT$ ${originalPrice}｜會員優惠 ${rate / 1000} 折\n${quote}\n送出後由店家確認扣款。`)) return;
-    const body = {action:'request_debit', cardId:card.cardId, note, originalPrice};
+    if (!confirm(`${note}｜開場 ${transactionDate.format(new Date(sessionStartsAt))}\n原價 NT$ ${originalPrice}｜會員優惠 ${rate / 1000} 折\n${quote}\n送出後由店家確認扣款。`)) return;
+    const body = {action:'request_debit', cardId:card.cardId, ...(manualDebit
+      ? {note, originalPrice, sessionStartsAt}
+      : {sessionId:session.id, sessionDate:session.date, expectedPrice:originalPrice})};
     const key = JSON.stringify(body);
     if (pendingDebit?.key !== key) pendingDebit = { key, operationId: op('debit') };
     control.disabled = true;
     try {
       await api('POST', {...body, operationId:pendingDebit.operationId});
       pendingDebit = null;
+      form.reset();
+      setDebitMode(false);
+      resetDebitSessions('請先選擇日期');
+      show(form,false);
       state.textContent = '扣抵申請已送出，等待店家確認。';
     } catch (error) {
-      state.textContent = '扣抵申請未確認：' + error.message;
+      state.textContent = error.message === 'stored_value_session_price_changed'
+        ? '場次價格已更新，請重新選擇場次。' : '扣抵申請未確認：' + error.message;
+      if (error.message === 'stored_value_session_price_changed') byId('debitDate').onchange();
     } finally {
       control.disabled = false;
     }
@@ -189,6 +311,7 @@
   };
   const refreshInbox = window.createStoredValueInbox({
     onRefresh: (data, labels) => {
+      show(byId('readAllNotifications'), data.unread > 0);
       const latest = data.items.find(item => !item.readAt);
       notificationBanner.hidden = !latest;
       notificationBanner.textContent = latest ? `通知｜${labels[latest.type] || '會員卡有新消息'} · 查看通知` : '';
@@ -198,6 +321,7 @@
     open: async item => {
       if (['topup_completed', 'debit_completed', 'refund_completed'].includes(item.type)) {
         await loadHistory();
+        historyPanel.open = true;
         historyPanel.scrollIntoView();
       } else {
         await byId('loadProgress').onclick();
@@ -205,10 +329,118 @@
       }
     }
   });
-  async function load(){try{const data=await api('GET');renderProgram(data.program);renderPayment(data.program);show(byId('progressPanel'));refreshInbox();show(byId('loginButton'),false);if(data.state==='unbound'||data.state==='pending'){show(byId('memberOptions'),data.state==='unbound');show(claimPanel,false);show(applicationPanel,false);show(cardPanel,false);show(historyPanel,false);state.textContent=data.state==='pending'?'認領申請等待店家確認。':'請輸入店家提供的會員編號。';balance.textContent='尚未綁定';return}const card=data.card||{};show(byId('memberOptions'),false);show(claimPanel,false);show(applicationPanel,false);show(cardPanel,true);show(historyPanel,true);byId('memberName').textContent=card.holderName||'會員卡';balance.textContent='NT$ '+Number(card.balance||0).toLocaleString('zh-TW');byId('number').textContent=card.memberNumber||'';byId('activation').textContent=card.activationScheduledAt?new Date(card.activationScheduledAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'尚未設定';byId('payment').textContent=card.paymentStatus==='payment_confirmed'?'已確認收款':'尚未確認收款';state.textContent=card.effective?'會員卡已開通':'會員卡尚未生效';show(byId('openTopup'),card.paymentStatus==='payment_confirmed'&&!card.closedAt);byId('sendTopup').onclick=()=>submitTopup(card);byId('debitButton').disabled=!card.effective;byId('debitButton').onclick=()=>requestDebit(card,data.program);renderTransactions(Array.isArray(card.recentTransactions)?card.recentTransactions:[])}catch(error){if(error.status===401){state.textContent='請先使用 LINE 登入。';show(byId('loginButton'),true);return}state.textContent=error.message==='stored_value_disabled'?'會員卡功能目前尚未啟用。':'目前無法載入會員卡：'+error.message}}
+  byId('readAllNotifications').onclick = async () => {
+    const control = byId('readAllNotifications'), status = byId('notificationStatus');
+    control.disabled = true;
+    status.textContent = '';
+    try {
+      await api('POST', {action:'read_all_notifications'});
+      await refreshInbox();
+      status.textContent = control.classList.contains('hidden') ? '通知已全數標為已讀。' : '已標記這一批，仍有未讀通知。';
+    } catch {
+      status.textContent = '暫時無法標為已讀，請稍後重試。';
+    } finally {
+      control.disabled = false;
+    }
+  };
+  async function load(){try{const data=await api('GET');show(byId('hostSettlementPanel'));renderProgram(data.program);renderPayment(data.program);show(byId('progressPanel'));refreshInbox();show(byId('loginButton'),false);if(data.state==='unbound'||data.state==='pending'){show(byId('memberOptions'),data.state==='unbound');show(claimPanel,false);show(applicationPanel,false);show(cardPanel,false);show(historyPanel,false);state.textContent=data.state==='pending'?'認領申請等待店家確認。':'請輸入店家提供的會員編號。';balance.textContent='尚未綁定';return}const card=data.card||{};show(byId('memberOptions'),false);show(claimPanel,false);show(applicationPanel,false);show(cardPanel,true);show(historyPanel,true);byId('memberName').textContent=card.holderName||'會員卡';balance.textContent='NT$ '+Number(card.balance||0).toLocaleString('zh-TW');byId('number').textContent=card.memberNumber||'';byId('activation').textContent=card.activationScheduledAt?new Date(card.activationScheduledAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'尚未設定';byId('payment').textContent=card.paymentStatus==='payment_confirmed'?'已確認收款':'尚未確認收款';state.textContent=card.effective?'會員卡已開通':'會員卡尚未生效';show(byId('openTopup'),card.paymentStatus==='payment_confirmed'&&!card.closedAt);byId('sendTopup').onclick=()=>submitTopup(card);byId('debitButton').disabled=!card.effective;byId('debitButton').onclick=()=>show(byId('debitForm'),byId('debitForm').classList.contains('hidden'));byId('debitForm').onsubmit=event=>{event.preventDefault();return requestDebit(card,data.program)};renderTransactions(Array.isArray(card.recentTransactions)?card.recentTransactions:[])}catch(error){if(error.status===401){state.textContent='請先使用 LINE 登入。';show(byId('loginButton'),true);return}state.textContent=error.message==='stored_value_disabled'?'會員卡功能目前尚未啟用。':'目前無法載入會員卡：'+error.message}}
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !byId('storedValueInbox').hidden) refreshInbox();
   });
+  const hostDate = byId('hostSettlementDate'), hostSession = byId('hostSettlementSession');
+  const hostSummary = byId('hostSettlementSummary'), hostForm = byId('hostSettlementForm');
+  let hostView;
+  hostDate.value = new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10);
+  const hostSelection = () => ({date: hostDate.value, sessionId: hostSession.value});
+  function resetHostSettlement(message = '') {
+    hostSummary.textContent = message;
+    hostView = null;
+    show(hostForm, false);
+  }
+  hostDate.onchange = () => {
+    hostSession.replaceChildren(new Option('請先載入場次', ''));
+    resetHostSettlement();
+  };
+  byId('loadHostSessions').onclick = async () => {
+    const date = hostDate.value;
+    if (!date) return;
+    hostDate.onchange();
+    try {
+      const {items} = await api('GET', null, new URLSearchParams({type:'host_sessions', date}).toString());
+      if (hostDate.value !== date) return;
+      hostSession.replaceChildren(new Option(items.length ? '請選擇場次' : '這天沒有指派給你的場次', ''));
+      for (const item of items) hostSession.add(new Option(`${item.time}｜${item.title}`, item.id));
+    } catch { resetHostSettlement('無法讀取當班場次，請確認登入身分。'); }
+  };
+  hostSession.onchange = async () => {
+    const selection = hostSelection();
+    resetHostSettlement(selection.sessionId ? '讀取中…' : '');
+    if (!selection.sessionId) return;
+    try {
+      const {view} = await api('GET', null, new URLSearchParams({type:'host_settlement', ...selection}).toString());
+      if (JSON.stringify(selection) !== JSON.stringify(hostSelection())) return;
+      hostView = view;
+      hostSummary.replaceChildren();
+      const summary = [
+        `${view.session.time}｜${view.session.title}｜${view.headcount} 位`,
+        `現金／轉帳原應收：${view.otherCount} 位，${formatMoney(view.otherExpected)}`,
+        `會員卡合計：${view.cardTotal == null ? '有金額待店家核對' : formatMoney(view.cardTotal)}`,
+        ...view.cards.map(card => `${card.holderName}｜${card.memberNumber}｜${card.amount == null ? '金額待核對' : formatMoney(card.amount)}｜${card.status === 'approved' ? '已扣款' : '待店家扣款'}`)
+      ];
+      if (view.report) summary.push(
+        `現金實收 ${formatMoney(view.report.cashReceived)}｜轉帳實收 ${formatMoney(view.report.transferReceived)}`,
+        view.report.status === 'settled' ? '店家已確認結算。' : '已送出，等待店家確認。');
+      for (const text of summary) {
+        const line = document.createElement('p');
+        line.textContent = text;
+        hostSummary.append(line);
+      }
+      if (!view.report) {
+        hostForm.reset();
+        byId('hostCashCount').value = view.otherCount;
+        byId('hostCashReceived').value = view.otherExpected;
+        renderHostEstimate();
+        show(hostForm);
+      }
+    } catch { resetHostSettlement('無法讀取結算，請確認你是這個場次的當班主持人。'); }
+  };
+  function hostAdjustments() {
+    return byId('hostAdjustments').value.split(/\r?\n/).filter(line => line.trim()).map(line => {
+      const [player, amount, ...reason] = line.split(',').map(part => part.trim());
+      return {player, amount: -Number(amount), reason:reason.join(',')};
+    });
+  }
+  function renderHostEstimate() {
+    if (!hostView) return;
+    const adjustments = hostAdjustments();
+    const adjustmentTotal = adjustments.reduce((sum, row) => sum + row.amount, 0);
+    const expected = hostView.otherExpected + adjustmentTotal;
+    const received = Number(byId('hostCashReceived').value) + Number(byId('hostTransferReceived').value);
+    byId('hostSettlementEstimate').textContent = adjustments.some(row => !row.player || !row.reason || !Number.isSafeInteger(row.amount) || row.amount >= 0)
+      ? '請核對優惠或補償的姓名、正整數金額和原因。'
+      : `調整後應收 ${formatMoney(expected)}｜實收差額 ${formatMoney(received - expected)}`;
+  }
+  hostForm.oninput = renderHostEstimate;
+  hostForm.onsubmit = async event => {
+    event.preventDefault();
+    const control = byId('submitHostSettlement');
+    if (control.disabled || !hostView?.session) return;
+    const adjustments = hostAdjustments();
+    if (adjustments.some(row => !row.player || !row.reason || !Number.isSafeInteger(row.amount) || row.amount >= 0)) return;
+    const body = {action:'submit_host_settlement', ...hostSelection(), adjustments,
+      cashCount:Number(byId('hostCashCount').value), cashReceived:Number(byId('hostCashReceived').value),
+      transferCount:Number(byId('hostTransferCount').value), transferReceived:Number(byId('hostTransferReceived').value),
+      differenceReason:byId('hostDifferenceReason').value};
+    if (!confirm(`確認送出現金實收 ${formatMoney(body.cashReceived)}、轉帳實收 ${formatMoney(body.transferReceived)} 給店家？`)) return;
+    control.disabled = true;
+    try {
+      await api('POST', body);
+      await hostSession.onchange();
+    } catch (error) {
+      byId('hostSettlementEstimate').textContent = error.message === 'stored_value_settlement_difference_reason_required'
+        ? '實收金額或人數不同，請填寫原因。' : '結算未送出，請核對人數、金額後重試。';
+    } finally { control.disabled = false; }
+  };
   byId('loginButton').onclick=()=>window.JLYLineLogin.start({returnPath:'/pages/studio-member-card.html?studio='+encodeURIComponent(studioId),returnUrl:location.href,purpose:'stored_value_member_card'});
   byId('claimButton').onclick=async()=>{const claimedName=byId('claimedName').value.trim();if(!claimedName){state.textContent='請輸入會員姓名。';return}try{await api('POST',{action:'claim',claimedName,memberNumber:byId('memberNumber').value,operationId:op('claim')});state.textContent='認領申請已送出，等待店家確認。';show(claimPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};
   byId('rebindButton').onclick=async()=>{try{await api('POST',{action:'rebind',memberNumber:byId('memberNumber').value,operationId:op('rebind')});state.textContent='換綁申請已送出；舊 LINE 綁定在店家核准前仍有效。';show(claimPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};
@@ -218,7 +450,17 @@
   byId('backToClaimButton').onclick=()=>{show(applicationPanel,false);show(byId('memberOptions'),true)};
   let historyCursor=null,fullHistory=[];
   async function loadHistory(reset=true){if(reset){historyCursor=null;fullHistory=[]}const params=new URLSearchParams({type:'transactions',limit:'20'});if(historyCursor){params.set('after',historyCursor.after);params.set('afterId',historyCursor.afterId)}const data=await api('GET',null,'?'+params.toString());fullHistory=fullHistory.concat(data.items||[]);historyCursor=data.next||null;byId('historyTitle').textContent='完整交易明細';renderTransactions(fullHistory);show(byId('loadMoreButton'),Boolean(historyCursor))}
-  byId('historyButton').onclick=()=>loadHistory(true).catch(error=>state.textContent='無法讀取明細：'+error.message);byId('loadMoreButton').onclick=()=>loadHistory(false).catch(error=>state.textContent='無法讀取明細：'+error.message);
+  byId('historyButton').onclick = () => {
+    historyPanel.open = !historyPanel.open;
+    if (historyPanel.open) historyPanel.scrollIntoView({block:'nearest'});
+  };
+  historyPanel.addEventListener('toggle', () => {
+    byId('historyButton').textContent = historyPanel.open ? '收起交易紀錄' : '查看交易紀錄';
+    if (historyPanel.open && !fullHistory.length) loadHistory().catch(() => {
+      byId('historyTitle').textContent = '交易紀錄（暫時無法載入）';
+    });
+  });
+  byId('loadMoreButton').onclick=()=>loadHistory(false).catch(error=>state.textContent='無法讀取明細：'+error.message);
   byId('applicationButton').onclick=async()=>{try{await api('POST',{action:'request_purchase',name:byId('applicantName').value,contact:byId('applicantContact').value,note:byId('applicantNote').value,operationId:op('application')});state.textContent='購卡申請已送出，等待店家確認收款。';show(applicationPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};load();
 })();
 </script></body></html>

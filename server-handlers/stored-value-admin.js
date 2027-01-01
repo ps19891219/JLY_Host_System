@@ -1,7 +1,8 @@
 "use strict";
 
 const { getFirestore } = require("../services/firebase/admin");
-const { selectStoredValueLedger } = require("../services/stored-value/firestore-adapter");
+const { createFirestoreAdapter, selectStoredValueLedger } = require("../services/stored-value/firestore-adapter");
+const DebitSessions = require("../services/stored-value/debit-sessions");
 const Notifications = require("../services/stored-value/notifications");
 const { readCookie, verifyMemberSession } = require("../services/line/member-session");
 const Flags = require("../services/stored-value/feature-flags");
@@ -31,6 +32,16 @@ module.exports = async function storedValueAdmin(req, res) {
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
     if (type === "notifications") return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
+    if (type === "settlement_sessions") {
+      await Access.authorize(identityDb, studioId, session.data, "stored_value.charge");
+      const day = (await db.doc(DebitSessions.dayPath(studioId, txt(query.date))).get()).data();
+      return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions : [] });
+    }
+    if (type === "settlement") {
+      await Access.authorize(identityDb, studioId, session.data, "stored_value.charge");
+      const view = await DebitSessions.settlementView(createFirestoreAdapter(db), studioId, txt(query.date), txt(query.sessionId));
+      return send(res, 200, { success: true, view });
+    }
     if (type === "issue_lookup") {
       await Access.authorize(identityDb, studioId, session.data, "stored_value.issue");
       const name = txt(query.name), number = txt(query.number);

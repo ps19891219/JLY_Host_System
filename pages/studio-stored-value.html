@@ -87,6 +87,7 @@
       <button type="button" id="allTransactions"><span class="home-icon" aria-hidden="true">≡</span>交易紀錄</button>
     </div>
     <button type="button" class="home-row" data-jump="dailyDate">每日對帳 <span aria-hidden="true">›</span></button>
+    <button type="button" class="home-row" id="openSettlement">場次結算 <span aria-hidden="true">›</span></button>
     <button type="button" class="home-row" id="inboxShortcut" hidden>通知｜未讀 <strong id="storedValueUnread">—</strong></button>
     <button type="button" class="home-row" data-jump="programName">設定 <span aria-hidden="true">›</span></button>
   </nav>
@@ -108,7 +109,31 @@
     <button type="button" class="gray" data-member-operation="topupTransactionId">儲值款退現</button>
   </div><button type="button" class="gray" id="findAnotherMember">搜尋／更換會員</button></section>
   <section id="historyPanel" class="panel"></section>
+  <section id="settlementPanel" class="panel">
+    <label>場次日期<input type="date" id="settlementDate"></label>
+    <button type="button" class="gray" id="loadSettlementSessions">載入場次</button>
+    <label>選擇場次<select id="settlementSession"><option value="">請先載入場次</option></select></label>
+    <details class="panel">
+      <summary>設定人數與當班主持人</summary>
+      <label>場次總人數<input type="number" id="settlementHeadcount" min="1" max="100" step="1"></label>
+      <label>主持人姓名<input id="settlementHostName" maxlength="80"></label>
+      <button type="button" class="gray" id="findSettlementHost">查找主持人</button>
+      <label>選擇既有身分<select id="settlementHost"><option value="">請先查找</option></select></label>
+      <button type="button" id="saveSettlementConfig">儲存設定</button>
+    </details>
+    <div id="settlementSummary" role="status"></div>
+    <button type="button" id="returnSettlement" class="gray" hidden>退回主持人補正</button>
+    <button type="button" id="confirmSettlement" hidden>確認實收並結算</button>
+  </section>
   <section id="settingsPanel" class="panel">
+  <details class="panel"><summary>批次匯入扣抵場次</summary>
+    <label>從試算表貼上四欄：日期、時間、劇本名稱、每人原價
+      <textarea id="debitSessionImport" rows="5" placeholder="2027/01/01    19:00    溫床    1000"></textarea>
+    </label>
+    <button type="button" class="gray" id="previewDebitSessions">預覽場次</button>
+    <div id="debitSessionPreview" role="status"></div>
+    <button type="button" id="importDebitSessions" hidden>確認匯入</button>
+  </details>
   <button type="button" class="gray" id="copyMemberLink">複製玩家會員卡連結</button>
   <a id="staffPermissionsLink" class="gray">前往工作室員工與權限管理</a>
   <section id="testControls" class="panel" hidden>
@@ -543,13 +568,30 @@
     return send({ action: "approve_purchase", requestId: action.id, personId, createPerson, number: number.trim() || null,
       paymentReference, operationId: op("approve-purchase") });
   }
+  function debitSessionLabel(detail) {
+    if (!detail.sessionStartsAt) return "開場時間未填";
+    const date = new Date(detail.sessionStartsAt);
+    return "開場 " + date.toLocaleString("zh-TW", {
+      timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    });
+  }
   async function reviewDebit(action, detail) {
     const originalPrice = detail.originalPrice ?? Number(prompt("消費原價（整數元）", ""));
     if (!Number.isSafeInteger(originalPrice) || originalPrice <= 0) return;
     const amount = detail.quotedAmount ?? Number(prompt("確認扣款金額（整數元）", ""));
     if (!Number.isSafeInteger(amount) || amount <= 0) return;
-    if (!confirm(`${detail.note || "會員消費"}｜原價 NT$ ${originalPrice}｜確認扣款 NT$ ${amount}？`)) return;
-    return send({action:"approve_debit_request", requestId:action.id, originalPrice, amount, workId:detail.note || "member-request",
+    const adjustmentInput = prompt("額外優惠或補償金額（整數元，無調整可留空）", "");
+    if (adjustmentInput === null) return;
+    const adjustment = Number(adjustmentInput);
+    if (!Number.isSafeInteger(adjustment) || adjustment < 0 || adjustment >= amount) {
+      out.textContent = "優惠或補償金額需小於原本應扣金額。全額免收請退回結算後另行登記。";
+      return;
+    }
+    const adjustmentReason = adjustment ? prompt("請輸入額外優惠或補償原因")?.trim() : "";
+    if (adjustment && !adjustmentReason) return;
+    if (!confirm(`${detail.note || "會員消費"}｜${debitSessionLabel(detail)}\n原價 NT$ ${originalPrice}｜確認扣款 NT$ ${amount - adjustment}？`)) return;
+    return send({action:"approve_debit_request", requestId:action.id, originalPrice, amount, adjustment, adjustmentReason, workId:detail.note || "member-request",
       discountPolicyId:currentProgram?.discountRoundingPolicy || "staff_confirmed_manual_amount", operationId:op("approve-debit")});
   }
   async function review(action,detail){if(detail.kind==="purchase") return reviewPurchase(action, detail);if(action.type==="stored_value_topup_review"){if(confirm(`確認收到 ${detail.memberNumber} 的 NT$ ${Number(detail.amount).toLocaleString("zh-TW")}？`))return send({action:"approve_topup_request",requestId:action.id,operationId:op("approve-topup")});return}if(action.type==="stored_value_claim_review"){if(confirm(`原會員：${detail.holderName || "—"}｜申請姓名：${detail.claimedName || "—"}｜LINE：${detail.displayName || "—"}\n核准 ${detail.memberNumber} 的認領？`))return send({action:"approve_claim",requestId:action.id,operationId:op("approve-claim")});return}if(action.type==="stored_value_rebind_review"){if(confirm(`核准 ${detail.memberNumber} 更換 LINE 綁定？舊綁定將立即失效。`))return send({action:"approve_rebind",requestId:action.id,operationId:op("approve-rebind")});return}if(action.type==="stored_value_debit_review") return reviewDebit(action, detail);const personId=prompt("核對後請輸入既有 canonical Person ID。核准本申請不會自動開卡或入帳。");if(personId)return send({action:"approve_member_application",requestId:action.id,personId,operationId:op("approve-application")})}
@@ -582,7 +624,13 @@
         actions.append(button(action.type === "stored_value_topup_review" ? "確認已收款" : "審核",
           () => review(action, detail).catch(error => out.textContent = "審核失敗：" + error.message)),
           button("拒絕", () => reject(action).catch(error => out.textContent = "拒絕失敗：" + error.message), "gray"));
-        row.append(title, identity, actions);
+        row.append(title, identity);
+        if (action.type === "stored_value_debit_review") {
+          const session = document.createElement("p");
+          session.textContent = debitSessionLabel(detail);
+          row.append(session);
+        }
+        row.append(actions);
         target.append(row);
       }
       if (!target.childElementCount) target.textContent = "目前沒有待確認申請。";
@@ -656,6 +704,179 @@
       out.textContent = "讀取對帳失敗：" + error.message;
     }
   }
+  const settlementDate = byId("settlementDate"), settlementSession = byId("settlementSession");
+  const settlementSummary = byId("settlementSummary"), settlementHost = byId("settlementHost");
+  const settlementMoney = value => "NT$ " + Number(value).toLocaleString("zh-TW");
+  function settlementSelection() {
+    return { date: settlementDate.value, sessionId: settlementSession.value };
+  }
+  function resetSettlementSummary(message = "") {
+    settlementSummary.textContent = message;
+    byId("returnSettlement").hidden = byId("confirmSettlement").hidden = true;
+  }
+  async function loadSettlementView() {
+    const selection = settlementSelection();
+    resetSettlementSummary(selection.sessionId ? "讀取中…" : "");
+    if (!selection.sessionId) return;
+    try {
+      const { view } = await request(adminUrl("settlement", selection));
+      if (activePanel !== byId("settlementPanel") || JSON.stringify(selection) !== JSON.stringify(settlementSelection())) return;
+      resetSettlementSummary();
+      const report = view.report;
+      const lines = [
+        `共 ${view.headcount} 位｜每人原價 ${settlementMoney(view.session.originalPrice)}`,
+        `現金／轉帳原應收：${view.otherCount} 位，${settlementMoney(view.otherExpected)}`,
+        `會員卡合計：${view.cardTotal == null ? "有金額待核對" : settlementMoney(view.cardTotal)}`
+      ];
+      if (report) {
+        lines.push(`現金實收：${report.cashCount} 位，${settlementMoney(report.cashReceived)}`,
+          `轉帳實收：${report.transferCount} 位，${settlementMoney(report.transferReceived)}`,
+          `現金／轉帳調整後應收：${settlementMoney(report.otherExpected)}`,
+          `實收差額：${settlementMoney(report.difference)}${report.differenceReason ? "｜" + report.differenceReason : ""}`,
+          ...report.adjustments.map(row => `${row.player}｜調整 ${settlementMoney(row.amount)}｜${row.reason}`));
+      }
+      const heading = document.createElement("h3");
+      heading.textContent = report?.status === "settled" ? "已結算" : report ? "待店家確認" : "待主持人送出";
+      settlementSummary.append(heading);
+      for (const text of lines) {
+        const line = document.createElement("p");
+        line.textContent = text;
+        settlementSummary.append(line);
+      }
+      for (const card of view.cards) {
+        const row = document.createElement("div");
+        row.className = "pending-card";
+        row.textContent = `${card.holderName}｜${card.memberNumber}｜${card.amount == null ? "金額待核對" : settlementMoney(card.amount)}｜${card.status === "approved" ? "已扣款" : "待扣款"}`;
+        if (report?.status === "submitted" && card.status === "pending") row.append(button("核准這位會員扣款", async () => {
+          try {
+            await reviewDebit({ id: card.requestId }, { ...card, note: view.session.title,
+              sessionStartsAt: view.session.startsAt, quotedAmount: card.amount });
+            await loadSettlementView();
+          } catch (error) { out.textContent = "扣款未完成：" + error.message; }
+        }, "gray"));
+        settlementSummary.append(row);
+      }
+      byId("returnSettlement").hidden = report?.status !== "submitted";
+      byId("confirmSettlement").hidden = report?.status !== "submitted" || view.cards.some(card => card.status !== "approved");
+    } catch (error) {
+      if (JSON.stringify(selection) !== JSON.stringify(settlementSelection())) return;
+      resetSettlementSummary(error.message === "stored_value_host_access_denied" ? "請先設定人數與主持人。" : "暫時無法讀取場次結算。");
+    }
+  }
+  byId("openSettlement").onclick = () => {
+    settlementDate.value ||= taipeiToday();
+    openPanel(byId("settlementPanel"), "場次結算");
+  };
+  settlementDate.onchange = () => {
+    settlementSession.replaceChildren(new Option("請先載入場次", ""));
+    resetSettlementSummary();
+  };
+  settlementSession.onchange = loadSettlementView;
+  byId("loadSettlementSessions").onclick = async () => {
+    const date = settlementDate.value;
+    if (!date) return;
+    settlementDate.onchange();
+    try {
+      const { items } = await request(adminUrl("settlement_sessions", { date }));
+      if (settlementDate.value !== date) return;
+      settlementSession.replaceChildren(new Option(items.length ? "請選擇場次" : "當日沒有已匯入場次", ""));
+      for (const item of items) settlementSession.add(new Option(`${item.time}｜${item.title}`, item.id));
+    } catch { resetSettlementSummary("暫時無法讀取場次。"); }
+  };
+  byId("settlementHostName").oninput = () => settlementHost.replaceChildren(new Option("請先查找", ""));
+  byId("findSettlementHost").onclick = async () => {
+    const input = byId("settlementHostName"), name = input.value.trim();
+    if (!name) return;
+    try {
+      const { candidates } = await request(adminUrl("issue_lookup", { name }));
+      if (input.value.trim() !== name) return;
+      settlementHost.replaceChildren(new Option(candidates.length ? "請選擇主持人" : "找不到既有身分", ""));
+      for (const candidate of candidates) settlementHost.add(new Option(`${candidate.name}｜${candidate.personId.slice(-6)}`, candidate.personId));
+      if (candidates.length === 1) settlementHost.value = candidates[0].personId;
+    } catch { out.textContent = "無法查找主持人。"; }
+  };
+  byId("saveSettlementConfig").onclick = async () => {
+    const selection = settlementSelection(), hostPersonId = settlementHost.value;
+    const headcount = Number(byId("settlementHeadcount").value);
+    if (!selection.sessionId || !hostPersonId || !Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100) {
+      out.textContent = "請選擇場次、主持人，並輸入 1 至 100 位人數。";
+      return;
+    }
+    try {
+      await send({action:"configure_settlement", ...selection, headcount, hostPersonId});
+      await loadSettlementView();
+    } catch (error) { out.textContent = "設定未完成：" + error.message; }
+  };
+  for (const [id, action, question] of [
+    ["returnSettlement", "return_settlement", "退回給主持人重新核對？"],
+    ["confirmSettlement", "confirm_settlement", "確認現金、轉帳與會員卡扣款均已核對？"]
+  ]) {
+    byId(id).onclick = async () => {
+      const control = byId(id);
+      if (control.disabled || !confirm(question)) return;
+      control.disabled = true;
+      try {
+        await send({ action, ...settlementSelection() });
+        await loadSettlementView();
+      } catch (error) { out.textContent = "結算未完成：" + error.message; }
+      finally { control.disabled = false; }
+    };
+  }
+  let importPreview = null;
+  const importField = byId("debitSessionImport"), importStatus = byId("debitSessionPreview");
+  const importButton = byId("importDebitSessions");
+  importField.oninput = () => {
+    importPreview = null;
+    importButton.hidden = true;
+    importStatus.textContent = "";
+  };
+  byId("previewDebitSessions").onclick = () => {
+    importField.oninput();
+    const lines = importField.value.trim().split(/\r?\n/).filter(line => line.trim());
+    if (!lines.length || !lines[0].trim() || lines.length > 200) {
+      importStatus.textContent = "每次可匯入 1 至 200 筆場次。";
+      return;
+    }
+    const rows = [], seen = new Set();
+    const list = document.createElement("ol");
+    for (const [index, line] of lines.entries()) {
+      const columns = line.split(line.includes("\t") ? "\t" : ",").map(value => value.trim());
+      const [rawDate, rawTime, title, price] = columns;
+      const date = (rawDate || "").replaceAll("/", "-");
+      const time = (rawTime || "").replace(/^(\d{2})(\d{2})$/, "$1:$2");
+      const originalPrice = Number(price);
+      const key = JSON.stringify([date, time, (title || "").normalize("NFKC").toLowerCase()]);
+      if (columns.length !== 4 || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          new Date(date + "T00:00:00Z").toJSON()?.slice(0, 10) !== date ||
+          !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !title || title.length > 160 ||
+          !/^\d+$/.test(price || "") || !Number.isSafeInteger(originalPrice) || originalPrice <= 0 || seen.has(key)) {
+        importStatus.textContent = `第 ${index + 1} 列格式不正確或場次重複，請修正後再預覽。`;
+        return;
+      }
+      seen.add(key);
+      rows.push({date, time, title, originalPrice});
+      const item = document.createElement("li");
+      item.textContent = `${date} ${time}｜${title}｜每人 NT$ ${originalPrice.toLocaleString("zh-TW")}`;
+      list.append(item);
+    }
+    importPreview = rows;
+    importStatus.replaceChildren(document.createTextNode(`共 ${rows.length} 筆。同日期、時間及劇本的既有場次會更新價格。`), list);
+    importButton.hidden = false;
+  };
+  importButton.onclick = async () => {
+    if (!importPreview || importButton.disabled) return;
+    importButton.disabled = importField.disabled = true;
+    try {
+      const data = await send({ action:"import_debit_sessions", rows:importPreview });
+      importField.value = "";
+      importField.oninput();
+      importStatus.textContent = `已匯入 ${data.result.imported} 筆扣抵場次。`;
+    } catch {
+      importStatus.textContent = "無法匯入場次，請確認權限及內容後重試。";
+    } finally {
+      importButton.disabled = importField.disabled = false;
+    }
+  };
   byId("saveProgram").onclick=()=>send({action:"configure_program",name:byId("programName").value,memberNumberPrefix:byId("programPrefix").value,purchasePrice:Number(byId("purchasePrice").value),initialCredit:Number(byId("initialCredit").value),discountBasisPoints:Number(byId("discountBasisPoints").value),discountRoundingPolicy:byId("discountRoundingPolicy").value,businessRulesStatus:byId("businessRulesStatus").value,status:byId("programStatus").value,paymentInformation:{bankName:byId("paymentBankName").value,bankCode:byId("paymentBankCode").value,accountNumber:byId("paymentAccountNumber").value,accountName:byId("paymentAccountName").value,instructions:byId("paymentInstructions").value,visible:byId("paymentVisible").value==="yes"},operationId:op("program")}).catch(error=>out.textContent="方案儲存失敗："+error.message);
   let pendingIssue;
   let lastIssueLookup = null;

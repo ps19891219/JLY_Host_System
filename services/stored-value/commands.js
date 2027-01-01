@@ -121,7 +121,8 @@ async function applyLedger(tx, card, entry, operation, daily, program) {
   };
   const adminTransactionSummary = {
     ...transactionSummary, balanceBefore: entry.balanceBefore, actorPersonId: entry.actorPersonId, discountPolicyId: entry.discountPolicyId || null,
-    paymentReference: entry.paymentReference || null, reason: entry.reason || null
+    paymentReference: entry.paymentReference || null, reason: entry.reason || null,
+    ...(entry.adjustment ? { adjustment: entry.adjustment, adjustmentReason: entry.adjustmentReason } : {})
   };
   const next = {
     ...card, balance: entry.balanceAfter,
@@ -363,11 +364,16 @@ async function postCredit(db, input) {
   return db.transact(tx => postCreditInTransaction(tx, input));
 }
 
-async function executeStoredValueDebitInTransaction(tx, { studioId, cardId, operationId, actor, now, amount, originalPrice, workId = null, discountPolicyId, calculateDiscount = false }) {
+async function executeStoredValueDebitInTransaction(tx, { studioId, cardId, operationId, actor, now, amount, originalPrice, workId = null, discountPolicyId, calculateDiscount = false, adjustment = 0, adjustmentReason = "" }) {
   const scope = requireActor(actor, "stored_value.charge", studioId);
   M.isoDate(now); M.money(amount, { positive: true }); M.money(originalPrice, { positive: true });
   if (!discountPolicyId || amount > originalPrice) M.fail("stored_value_discount_policy_required");
-  const request = { command: "debit", cardId, amount, originalPrice, workId, discountPolicyId };
+  M.money(adjustment);
+  const reason = txt(adjustmentReason).slice(0, 160);
+  if (adjustment && !reason) M.fail("stored_value_settlement_adjustment_invalid");
+  const charged = M.money(amount - adjustment, { positive: true });
+  const request = { command: "debit", cardId, amount, originalPrice, workId, discountPolicyId,
+    ...(adjustment ? { adjustment, adjustmentReason: reason } : {}) };
   return once(tx, scope, operationId, request, async operation => {
     const [card, daily, program] = await Promise.all([
       tx.get(path("storedValueCards", cardId)), tx.get(path("storedValueDailyViews", dailyViewId(scope, taipeiAccountingDate(now)))),
@@ -381,8 +387,9 @@ async function executeStoredValueDebitInTransaction(tx, { studioId, cardId, oper
       const expected = M.exactDiscountAmount(originalPrice, program.discountBasisPoints);
       if (expected !== null && amount !== expected) M.fail("stored_value_discount_amount_changed");
     }
-    const entry = Ledger.record({ studioId: scope, operationId, type: "purchase_debit", amount, card, actorPersonId: actor.personId, now, originalPrice, workId });
+    const entry = Ledger.record({ studioId: scope, operationId, type: "purchase_debit", amount: charged, card, actorPersonId: actor.personId, now, originalPrice, workId });
     entry.discountPolicyId = discountPolicyId;
+    if (adjustment) { entry.adjustment = adjustment; entry.adjustmentReason = reason; }
     const result = await applyLedger(tx, card, entry, operation, daily, program);
     return { cardId, transactionId: operationId, balance: result.card.balance, idempotent: false };
   });

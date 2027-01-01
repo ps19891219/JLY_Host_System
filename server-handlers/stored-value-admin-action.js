@@ -9,6 +9,7 @@ const Access = require("../services/stored-value/access");
 const Commands = require("../services/stored-value/commands");
 const Reviews = require("../services/stored-value/reviews");
 const M = require("../services/stored-value/model");
+const DebitSessions = require("../services/stored-value/debit-sessions");
 const Notifications = require("../services/stored-value/notifications");
 
 const txt = value => String(value == null ? "" : value).trim();
@@ -24,6 +25,8 @@ const permission = {
   approve_topup_request: "stored_value.adjust",
   reject_topup_request: "stored_value.adjust",
   reset_test_ledger: "stored_value.adjust",
+  configure_settlement: "stored_value.issue", confirm_settlement: "stored_value.charge", return_settlement: "stored_value.charge",
+  import_debit_sessions: "stored_value.issue",
   configure_program: "stored_value.issue", issue: "stored_value.issue", credit: "stored_value.adjust",
   debit: "stored_value.charge", reverse: "stored_value.adjust", refund_topup: "stored_value.adjust",
   update_activation: "stored_value.issue", update_card_status: "stored_value.issue", approve_claim: "stored_value.issue", reject_claim: "stored_value.issue",
@@ -54,6 +57,13 @@ module.exports = async function storedValueAdminAction(req, res) {
       return send(res, 200, { success: true, result: await Notifications.markRead(selectStoredValueLedger(db, Flags.testMode()), studioId, null, body.id, now) });
     }
     let result;
+    if (action === "configure_settlement") {
+      const host = await resolveCanonicalPerson(db, body.hostPersonId);
+      result = await DebitSessions.configureSettlement(adapter, studioId, { ...body, hostPersonId: host.id, actor, now });
+    }
+    if (action === "confirm_settlement") result = await DebitSessions.confirmSettlement(adapter, studioId, { ...body, actor, now });
+    if (action === "return_settlement") result = await DebitSessions.returnSettlement(adapter, studioId, { ...body, actor, now });
+    if (action === "import_debit_sessions") result = await DebitSessions.importSessions(adapter, studioId, body.rows, actor, now);
     if (action === "configure_program") result = await Commands.configureProgram(adapter, { ...body, studioId, actor, now });
     if (action === "issue") {
       if (body.createPerson === true && !txt(body.personId)) {
