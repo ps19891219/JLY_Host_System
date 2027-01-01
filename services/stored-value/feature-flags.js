@@ -23,4 +23,15 @@ function requireTesterSession(session, env = process.env) {
     throw Object.assign(new Error("stored_value_test_access_denied"), { code: "stored_value_test_access_denied" });
   }
 }
-module.exports={DEFAULT_STUDIO_ID,enabled,mutationsEnabled,testMode,requireEnabled,requireMutations,allowedStudios,requireStudio,requireTesterActor,requireTesterSession};
+function advancedEnabled(env = process.env) {
+  return testMode(env) || env.STORED_VALUE_ADVANCED_ENABLED === "true";
+}
+function requireAdvanced(env = process.env) {
+  if (!advancedEnabled(env)) throw Object.assign(new Error("stored_value_advanced_disabled"), { code: "stored_value_advanced_disabled" });
+}
+function staffNotificationsEnabled(lineUserId, env = process.env) {
+  if (testMode(env)) return true;
+  const recipient = String(env.STORED_VALUE_STAFF_NOTIFICATION_LINE_USER_ID || "").trim();
+  return Boolean(recipient && lineUserId === recipient);
+}
+module.exports={DEFAULT_STUDIO_ID,enabled,mutationsEnabled,testMode,requireEnabled,requireMutations,allowedStudios,requireStudio,requireTesterActor,requireTesterSession,advancedEnabled,requireAdvanced,staffNotificationsEnabled};

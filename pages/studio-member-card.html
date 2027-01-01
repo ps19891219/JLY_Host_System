@@ -189,7 +189,9 @@
       const values = document.createElement('div'), amount = document.createElement('strong');
       row.className = 'transaction';
       title.textContent = transactionLabels[item.type] || '會員卡交易';
-      date.textContent = [transactionDate.format(new Date(item.createdAt)), item.workId].filter(Boolean).join(' · ');
+      const isPlay = ['purchase_debit', 'purchase_reversal_credit'].includes(item.type);
+      const playedAt = item.sessionStartsAt ? '遊玩 ' + transactionDate.format(new Date(item.sessionStartsAt)) : '遊玩時間未記錄';
+      date.textContent = [item.workId, isPlay ? playedAt : '', '交易 ' + transactionDate.format(new Date(item.createdAt))].filter(Boolean).join(' · ');
       info.append(title, date);
       values.className = 'transaction-amount';
       const debit = ['purchase_debit', 'topup_refund_debit'].includes(item.type);

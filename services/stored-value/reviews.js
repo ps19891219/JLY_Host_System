@@ -79,7 +79,7 @@ async function approveDebitRequest(db, { studioId, requestId, operationId, actor
       workId = request.note;
       amount = request.quotedAmount ?? amount;
     }
-    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId, calculateDiscount: request.originalPrice != null, adjustment, adjustmentReason });
+    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId, sessionId: request.sessionId, sessionStartsAt: request.sessionStartsAt, calculateDiscount: request.originalPrice != null, adjustment, adjustmentReason });
     tx.set(requestPath, { ...request, status: "approved", approvedAt: now, approvedBy: actor.personId, operationId: rawOperationId, transactionId: result.transactionId, amount: amount - adjustment, originalPrice, adjustment, adjustmentReason, balanceAfter: result.balance });
     tx.set(path("pendingActions", requestId), resolvedAction(action, "accepted", actor, now));
     tx.set(path("pendingActionStudioViews", scope), withoutPending(pending, requestId, now, scope));

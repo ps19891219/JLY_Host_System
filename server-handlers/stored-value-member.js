@@ -41,6 +41,7 @@ module.exports = async function storedValueMember(req, res) {
     const publicProgram = Commands.programView(program);
 
     const hostPersonId = async () => {
+      Flags.requireAdvanced();
       if (session.data.provisional || !txt(session.data.profileId)) M.fail("stored_value_host_access_denied");
       return (await resolveCanonicalPerson(identityDb, session.data.profileId)).id;
     };

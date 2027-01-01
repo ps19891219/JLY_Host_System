@@ -60,3 +60,12 @@ test("Vercel Preview fails closed unless it uses the test ledger", () => {
   assert.equal(F.mutationsEnabled(preview), false);
   assert.equal(F.mutationsEnabled({ ...preview, STORED_VALUE_TEST_MODE: "true" }), true);
 });
+
+test("basic production keeps host operations closed and staff notifications confined to the configured LINE recipient", () => {
+  const config = { VERCEL_ENV: "production", STORED_VALUE_STAFF_NOTIFICATION_LINE_USER_ID: "U-kaiwei" };
+  assert.equal(F.advancedEnabled(config), false);
+  assert.throws(() => F.requireAdvanced(config), /stored_value_advanced_disabled/);
+  assert.equal(F.staffNotificationsEnabled("U-kaiwei", config), true);
+  assert.equal(F.staffNotificationsEnabled("U-organizer", config), false);
+  assert.equal(F.staffNotificationsEnabled("U-organizer", {}), false);
+});

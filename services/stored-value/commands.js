@@ -116,6 +116,8 @@ async function applyLedger(tx, card, entry, operation, daily, program) {
   const transactionSummary = {
     studioId: scope, cardId: card.cardId, operationId: entry.operationId, type: entry.type, amount: entry.amount,
     balanceAfter: entry.balanceAfter, createdAt: entry.createdAt, workId: entry.workId || null,
+    ...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
+    ...(entry.sessionStartsAt ? { sessionStartsAt: entry.sessionStartsAt } : {}),
     originalPrice: entry.originalPrice || null, reversesTransactionId: entry.reversesTransactionId || null,
     refundsTransactionId: entry.refundsTransactionId || null
   };
@@ -364,7 +366,7 @@ async function postCredit(db, input) {
   return db.transact(tx => postCreditInTransaction(tx, input));
 }
 
-async function executeStoredValueDebitInTransaction(tx, { studioId, cardId, operationId, actor, now, amount, originalPrice, workId = null, discountPolicyId, calculateDiscount = false, adjustment = 0, adjustmentReason = "" }) {
+async function executeStoredValueDebitInTransaction(tx, { studioId, cardId, operationId, actor, now, amount, originalPrice, workId = null, sessionId = null, sessionStartsAt = null, discountPolicyId, calculateDiscount = false, adjustment = 0, adjustmentReason = "" }) {
   const scope = requireActor(actor, "stored_value.charge", studioId);
   M.isoDate(now); M.money(amount, { positive: true }); M.money(originalPrice, { positive: true });
   if (!discountPolicyId || amount > originalPrice) M.fail("stored_value_discount_policy_required");
@@ -372,7 +374,10 @@ async function executeStoredValueDebitInTransaction(tx, { studioId, cardId, oper
   const reason = txt(adjustmentReason).slice(0, 160);
   if (adjustment && !reason) M.fail("stored_value_settlement_adjustment_invalid");
   const charged = M.money(amount - adjustment, { positive: true });
+  if (sessionStartsAt != null) M.isoDate(sessionStartsAt);
+  if (sessionId && !/^[a-f0-9]{64}$/.test(sessionId)) M.fail("stored_value_session_invalid");
   const request = { command: "debit", cardId, amount, originalPrice, workId, discountPolicyId,
+    ...(sessionId ? { sessionId } : {}), ...(sessionStartsAt ? { sessionStartsAt } : {}),
     ...(adjustment ? { adjustment, adjustmentReason: reason } : {}) };
   return once(tx, scope, operationId, request, async operation => {
     const [card, daily, program] = await Promise.all([
@@ -387,7 +392,7 @@ async function executeStoredValueDebitInTransaction(tx, { studioId, cardId, oper
       const expected = M.exactDiscountAmount(originalPrice, program.discountBasisPoints);
       if (expected !== null && amount !== expected) M.fail("stored_value_discount_amount_changed");
     }
-    const entry = Ledger.record({ studioId: scope, operationId, type: "purchase_debit", amount: charged, card, actorPersonId: actor.personId, now, originalPrice, workId });
+    const entry = Ledger.record({ studioId: scope, operationId, type: "purchase_debit", amount: charged, card, actorPersonId: actor.personId, now, originalPrice, workId, sessionId, sessionStartsAt });
     entry.discountPolicyId = discountPolicyId;
     if (adjustment) { entry.adjustment = adjustment; entry.adjustmentReason = reason; }
     const result = await applyLedger(tx, card, entry, operation, daily, program);
@@ -420,7 +425,7 @@ async function reversePurchase(db, { studioId, cardId, transactionId, operationI
     const refundAmount = amount ?? remaining;
     if (refundAmount > remaining) M.fail("stored_value_refund_exceeds_remaining");
     if (!card || card.studioId !== scope) M.fail("stored_value_card_missing");
-    const entry = Ledger.record({ studioId: scope, operationId, type: "purchase_reversal_credit", amount: refundAmount, card, actorPersonId: actor.personId, now, originalPrice: original.originalPrice, workId: original.workId, reversesTransactionId: transactionId });
+    const entry = Ledger.record({ studioId: scope, operationId, type: "purchase_reversal_credit", amount: refundAmount, card, actorPersonId: actor.personId, now, originalPrice: original.originalPrice, workId: original.workId, sessionId: original.sessionId, sessionStartsAt: original.sessionStartsAt, reversesTransactionId: transactionId });
     entry.reason = normalizedReason;
     tx.set(reversalPath, { studioId: scope, operationId, transactionId, cardId, actorPersonId: actor.personId, reason: normalizedReason, refundedAmount: refunded + refundAmount, createdAt: already?.createdAt ?? now, updatedAt: now });
     const result = await applyLedger(tx, card, entry, operation, daily, program);

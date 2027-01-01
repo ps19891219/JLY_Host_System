@@ -55,8 +55,11 @@ module.exports = async function storedValueAdminAction(req, res) {
     }
     const adapter = createFirestoreAdapter(selectStoredValueLedger(db, Flags.testMode())), now = new Date().toISOString();
     if (action === "read_notification") {
+      if (!Flags.staffNotificationsEnabled(session.data.lineUserId)) return send(res, 403, { success: false, error: "stored_value_notifications_not_enabled" });
       return send(res, 200, { success: true, result: await Notifications.markRead(selectStoredValueLedger(db, Flags.testMode()), studioId, null, body.id, now) });
     }
+    if (["configure_settlement", "confirm_settlement", "return_settlement", "assign_debit_sessions"].includes(action) ||
+        (action === "import_debit_sessions" && txt(body.hostPersonId))) Flags.requireAdvanced();
     let result;
     if (action === "configure_settlement") {
       const host = await resolveCanonicalPerson(db, body.hostPersonId);
@@ -82,7 +85,11 @@ module.exports = async function storedValueAdminAction(req, res) {
     if (action === "credit") result = await Commands.postCredit(adapter, { ...body, studioId, actor, now });
     if (action === "approve_topup_request") result = await Reviews.approveTopupRequest(adapter, { ...body, studioId, actor, now });
     if (action === "reject_topup_request") result = await Reviews.rejectRequest(adapter, { ...body, studioId, kind: "topup", actor, now });
-    if (action === "debit") result = await Commands.executeStoredValueDebit(adapter, { ...body, studioId, actor, now, calculateDiscount: true });
+    if (action === "debit") {
+      if (!txt(body.workId)) M.fail("stored_value_consumption_item_required");
+      const sessionStartsAt = M.isoDate(body.sessionStartsAt);
+      result = await Commands.executeStoredValueDebit(adapter, { ...body, studioId, actor, now, sessionId: null, sessionStartsAt, calculateDiscount: true });
+    }
     if (action === "reverse") result = await Commands.reversePurchase(adapter, { ...body, studioId, actor, now });
     if (action === "refund_topup") result = await Commands.refundTopup(adapter, { ...body, studioId, actor, now });
     if (action === "update_activation") result = await Commands.updateActivation(adapter, { ...body, studioId, actor, now });

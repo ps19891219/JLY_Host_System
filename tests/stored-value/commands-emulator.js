@@ -130,12 +130,42 @@ test("member and staff API handlers complete a claim, debit approval and reversa
   assert.equal(pending.card, undefined);
   await action("approve_claim", { requestId: claim.id });
   assert.equal((await call(member, customer)).card.balance, 10000);
-  const request = await call(member, customer, { action: "request_debit", cardId, operationId: `api-request-${process.pid}`, note: "測試消費" });
+  const request = await call(member, customer, { action: "request_debit", cardId, operationId: `api-request-${process.pid}`, note: "測試消費", originalPrice: 1000, sessionStartsAt: "2027-01-01T11:00:00.000Z" });
   assert.equal((await call(member, customer)).card.balance, 10000);
   const debit = await action("approve_debit_request", { requestId: request.id, amount: 900, originalPrice: 1000, workId: "api-test-work", discountPolicyId: DISCOUNT_POLICY });
   assert.equal((await call(member, customer)).card.balance, 9100);
   await action("reverse", { cardId, transactionId: debit.transactionId, reason: "測試沖正" });
-  assert.equal((await call(member, customer)).card.balance, 10000);
+  const latest = (await call(member, customer)).card;
+  assert.equal(latest.balance, 10000);
+  const transactions = latest.recentTransactions.filter(row => ["purchase_debit", "purchase_reversal_credit"].includes(row.type));
+  assert.equal(transactions.length, 2);
+  for (const row of transactions) {
+    assert.equal(row.sessionStartsAt, "2027-01-01T11:00:00.000Z");
+    assert.equal(row.workId, "測試消費");
+    const ledger = (await db.doc("storedValueTransactions/" + M.transactionKey(STUDIO_ID, row.operationId)).get()).data();
+    assert.equal(ledger.sessionStartsAt, row.sessionStartsAt);
+  }
+  const daily = await call(staffRead, owner, null, 200, { type:"daily", date: Commands.taipeiAccountingDate(transactions[0].createdAt) });
+  assert.ok(daily.daily.purchaseRefunds >= 900);
+  const eventDate = "2027-01-02";
+  await action("import_debit_sessions", { rows: [{date:eventDate, time:"19:00", title:"晚場", originalPrice:1200, headcount:6}] });
+  const { items } = await call(member, customer, null, 200, { type:"debit_sessions", date:eventDate });
+  const [show] = items;
+  assert.equal(show.startsAt, "2027-01-02T11:00:00.000Z");
+  const listed = await call(member, customer, { action:"request_debit", cardId, sessionDate:eventDate,
+    sessionId:show.id, expectedPrice:1200, operationId:`api-listed-request-${process.pid}` });
+  const pendingDebit = (await call(staffRead, owner, null, 200, { type:"pending" })).items.find(row => row.id === listed.id);
+  assert.equal(pendingDebit.detail.sessionStartsAt, show.startsAt);
+  assert.equal(pendingDebit.detail.quotedAmount, 1080);
+  const listedDebit = await action("approve_debit_request", { requestId:listed.id, operationId:`api-listed-approve-${process.pid}`,
+    amount:1, originalPrice:1, discountPolicyId:DISCOUNT_POLICY });
+  assert.equal(listedDebit.balance, 8920);
+  const adminRows = await call(staffRead, owner, null, 200, { type:"transactions", cardId });
+  const saved = adminRows.items.find(row => row.operationId === listedDebit.transactionId);
+  assert.equal(saved.sessionId, show.id);
+  assert.equal(saved.sessionStartsAt, show.startsAt);
+  assert.equal(saved.amount, 1080);
+
 });
 
 test.before(async () => {

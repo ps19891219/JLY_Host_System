@@ -31,8 +31,12 @@ module.exports = async function storedValueAdmin(req, res) {
     const actor = Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data, "stored_value.view"));
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
-    if (type === "notifications") return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
+    if (type === "notifications") {
+      if (!Flags.staffNotificationsEnabled(session.data.lineUserId)) return send(res, 403, { success: false, error: "stored_value_notifications_not_enabled" });
+      return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
+    }
     if (type === "settlement_batch_sessions") {
+      Flags.requireAdvanced();
       if (!actor.permissions.some(permission => ["stored_value.issue", "stored_value.charge"].includes(permission))) {
         M.fail("stored_value_permission_denied");
       }
@@ -46,11 +50,13 @@ module.exports = async function storedValueAdmin(req, res) {
       return send(res, 200, { success: true, items: items.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) });
     }
     if (type === "settlement_sessions") {
+      Flags.requireAdvanced();
       await Access.authorize(identityDb, studioId, session.data, "stored_value.charge");
       const day = (await db.doc(DebitSessions.dayPath(studioId, txt(query.date))).get()).data();
       return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions : [] });
     }
     if (type === "settlement") {
+      Flags.requireAdvanced();
       await Access.authorize(identityDb, studioId, session.data, "stored_value.charge");
       const view = await DebitSessions.settlementView(createFirestoreAdapter(db), studioId, txt(query.date), txt(query.sessionId));
       return send(res, 200, { success: true, view });
@@ -72,7 +78,8 @@ module.exports = async function storedValueAdmin(req, res) {
     }
     if (type === "program") {
       const snap = await db.collection("storedValuePrograms").doc(studioId).get();
-      return send(res, 200, { success: true, studioId, testMode: Flags.testMode(), program: snap.exists ? Commands.programView(snap.data(), { includeHiddenPayment: true }) : null, readModel: "storedValuePrograms" });
+      return send(res, 200, { success: true, studioId, testMode: Flags.testMode(), advancedEnabled: Flags.advancedEnabled(),
+        staffNotificationsEnabled: Flags.staffNotificationsEnabled(session.data.lineUserId), program: snap.exists ? Commands.programView(snap.data(), { includeHiddenPayment: true }) : null, readModel: "storedValuePrograms" });
     }
     if (type === "cards") {
       const term = Commands.normalizeMemberSearch(query.q);

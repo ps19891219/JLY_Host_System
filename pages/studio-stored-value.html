@@ -92,7 +92,7 @@
       <button type="button" id="allTransactions"><span class="home-icon" aria-hidden="true">≡</span>交易紀錄</button>
     </div>
     <button type="button" class="home-row" data-jump="dailyDate">每日對帳 <span aria-hidden="true">›</span></button>
-    <button type="button" class="home-row" id="openSettlement">場次結算 <span aria-hidden="true">›</span></button>
+    <button type="button" class="home-row" id="openSettlement" hidden>場次結算 <span aria-hidden="true">›</span></button>
     <button type="button" class="home-row" id="inboxShortcut" hidden>通知｜未讀 <strong id="storedValueUnread">—</strong></button>
     <button type="button" class="home-row" data-jump="programName">設定 <span aria-hidden="true">›</span></button>
   </nav>
@@ -152,8 +152,8 @@
     </label>
     <button type="button" class="gray" id="previewDebitSessions">加入待建立場次</button>
     </details>
-    <button type="button" class="gray" id="loadDebitBatchExisting">載入選取日期的既有場次</button>
-    <details class="panel" id="debitBatchHostPanel">
+    <button type="button" class="gray" id="loadDebitBatchExisting" hidden>載入選取日期的既有場次</button>
+    <details class="panel" id="debitBatchHostPanel" hidden>
       <summary>指派當班主持人（選填）</summary>
       <label>主持人姓名<input id="debitBatchHostName" maxlength="80"></label>
       <button type="button" class="gray" id="findDebitBatchHost">查找主持人</button>
@@ -164,7 +164,7 @@
     <button type="button" id="importDebitSessions" hidden>建立勾選場次</button>
   </details>
   <button type="button" class="gray" id="copyMemberLink">複製玩家會員卡連結</button>
-  <a id="staffPermissionsLink" class="gray">前往工作室員工與權限管理</a>
+  <a id="staffPermissionsLink" hidden class="gray">前往工作室員工與權限管理</a>
   <section id="testControls" class="panel" hidden>
     <strong>測試模式｜使用假餘額</strong>
     <button id="resetTestLedger" class="danger">清除全部測試資料</button>
@@ -188,11 +188,11 @@
   <section class="panel"><h2>調整開始使用時間</h2><div class="grid"><input id="activationCardId" placeholder="Card ID"><label>新的開始使用日期與時間<input id="activationUpdate" type="datetime-local"></label></div><p class="muted">付款、LINE 認領與開始使用時間彼此獨立；異動會留下 Audit。</p><button id="updateActivation">更新啟用時間</button></section>
   <section class="panel"><h2>會員卡狀態</h2><div class="grid"><input id="statusCardId" placeholder="Card ID"><select id="cardStatusAction"><option value="suspend">暫停使用</option><option value="resume">恢復使用</option><option value="close">永久關閉</option></select><input id="statusReason" placeholder="異動原因（必填）"></div><p class="muted">停用卡片不可扣款；恢復後仍須符合已收款及啟用時間。永久關閉不可恢復，帳本與交易紀錄保留。</p><button id="updateCardStatus" class="danger">確認狀態異動</button></section>
   <section class="panel"><h2>入帳／續儲／舊卡補登</h2><div class="grid"><input id="creditCardId" placeholder="Card ID"><select id="creditType"><option value="initial_credit">首次入帳</option><option value="topup_credit" selected>續儲</option><option value="legacy_opening_balance">舊卡期初餘額</option></select><input id="creditAmount" type="number" step="1" placeholder="整數元"><label>收款紀錄（必填）<input id="reference" maxlength="160" placeholder="例如現金或匯款末五碼"><button id="creditCash" class="gray" type="button">填入現金收款</button></label></div><button id="credit">確認入帳</button></section>
-  <section class="panel"><h2>店員直接扣款</h2><div class="grid"><input id="debitCardId" placeholder="Card ID"><input id="originalPrice" type="number" min="1" step="1" placeholder="原價"><input id="debitAmount" type="number" min="1" step="1" placeholder="實際扣款金額"><input id="item" placeholder="消費項目／劇本"></div><p id="discountPreview" class="muted" role="status"></p><button id="debit">確認扣款</button></section>
+  <section class="panel"><h2>店員直接扣款</h2><div class="grid"><input id="debitCardId" placeholder="Card ID"><input id="originalPrice" type="number" min="1" step="1" placeholder="原價"><input id="debitAmount" type="number" min="1" step="1" placeholder="實際扣款金額"><label>劇本或消費項目<input id="item" maxlength="160"></label><label>遊玩日期與時間（台灣時間）<input id="directDebitSessionStart" type="datetime-local"></label></div><p id="discountPreview" class="muted" role="status"></p><button id="debit">確認扣款</button></section>
   <section class="panel"><h2>消費退款</h2><div class="grid"><input id="reverseCardId" placeholder="卡片 ID"><input id="transactionId" type="hidden"><input id="reverseAmount" type="number" min="1" step="1" placeholder="退款金額（留空退剩餘全額）"><input id="reverseReason" placeholder="退款原因（選填）"></div><p id="refundSelection"></p><p id="refundPreview" class="muted" role="status"></p><button id="backToRefundList" type="button" class="gray">選擇其他扣款</button><button id="reverse" disabled>確認退回會員卡</button></section>
   <details class="panel"><summary>進階：儲值款退現</summary><div class="grid"><input id="refundCardId" placeholder="Card ID"><input id="topupTransactionId" placeholder="原續儲 Operation ID"><input id="refundReason" placeholder="退款原因"></div><button id="refundTopup" class="danger">建立退款扣項</button></details>
   <section class="panel"><h2>每日對帳</h2><input id="dailyDate" type="date"><button id="loadDaily" class="gray">查詢</button><div id="daily" class="summary"></div></section>
-  <button id="backToStudio" class="gray">返回工作室</button>
+  <button id="backToStudio" hidden class="gray">返回工作室</button>
   <section id="storedValueInbox" class="panel" hidden>
     <div id="storedValueNotificationList" role="status"></div>
   </section>
@@ -325,6 +325,10 @@
       byId("paymentVisible").value = payment.visible ? "yes" : "no";
       updateDiscountPreview();
       byId("testControls").hidden = data.testMode !== true;
+      for (const id of ["openSettlement", "staffPermissionsLink", "backToStudio", "loadDebitBatchExisting", "debitBatchHostPanel"]) {
+        byId(id).hidden = data.advancedEnabled !== true;
+      }
+      byId("inboxShortcut").hidden = data.staffNotificationsEnabled !== true;
       login.hidden = true;
       status.textContent = "";
       return true;
@@ -387,7 +391,7 @@
   const cardFields = ["creditCardId", "debitCardId", "reverseCardId", "refundCardId", "activationCardId", "statusCardId"];
   function clearMemberInputs() {
     for (const id of ["transactionId", "reverseAmount", "reverseReason", "topupTransactionId", "refundReason",
-      "creditAmount", "reference", "originalPrice", "debitAmount", "item", "activationUpdate", "statusReason"]) {
+      "creditAmount", "reference", "originalPrice", "debitAmount", "item", "directDebitSessionStart", "activationUpdate", "statusReason"]) {
       byId(id).value = "";
     }
     refundQuote = null;
@@ -544,11 +548,12 @@
           const line = document.createElement("div");
           const label = transactionNames[item.type] || "交易";
           const date = new Date(item.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
-          const itemText = item.workId ? `｜${item.workId}` : "";
+          const playedAt = debit || item.type === "purchase_reversal_credit" ? `｜${debitSessionLabel(item, "遊玩")}` : "";
+          const itemText = (item.workId ? `｜${item.workId}` : "") + playedAt;
           const before = item.balanceBefore == null ? "" : `｜原餘額 NT$ ${item.balanceBefore}`;
           line.textContent = refundOnly
-            ? `${date}｜${item.workId || "消費扣款"}｜實扣 NT$ ${Number(item.amount).toLocaleString("zh-TW")}｜可退 NT$ ${Number(item.refundableAmount).toLocaleString("zh-TW")}`
-            : `${date}｜${label}${itemText}｜NT$ ${item.amount}${before}｜餘額 NT$ ${item.balanceAfter}｜操作 ${item.actorPersonId || "—"}`;
+            ? `交易 ${date}｜${item.workId || "消費扣款"}${playedAt}｜實扣 NT$ ${Number(item.amount).toLocaleString("zh-TW")}｜可退 NT$ ${Number(item.refundableAmount).toLocaleString("zh-TW")}`
+            : `交易 ${date}｜${label}${itemText}｜NT$ ${item.amount}${before}｜餘額 NT$ ${item.balanceAfter}｜操作 ${item.actorPersonId || "—"}`;
           if (!cardId) {
             const identity = document.createElement("strong");
             identity.textContent = [item.holderName, item.memberNumber].filter(Boolean).join("｜") || "會員資料已無法取得";
@@ -562,7 +567,7 @@
                 if (!isCurrent()) return;
                 selectCard(card);
               }
-              await chooseRefund(item.cardId, item.operationId, `${date}｜${item.workId || "消費扣款"}`, isCurrent);
+              await chooseRefund(item.cardId, item.operationId, `${item.workId || "消費扣款"}${playedAt}｜交易 ${date}`, isCurrent);
             } catch (error) {
               if (isCurrent()) out.textContent = "讀取退款金額失敗：" + error.message;
             }
@@ -598,10 +603,10 @@
     return send({ action: "approve_purchase", requestId: action.id, personId, createPerson, number: number.trim() || null,
       paymentReference, operationId: op("approve-purchase") });
   }
-  function debitSessionLabel(detail) {
-    if (!detail.sessionStartsAt) return "開場時間未填";
+  function debitSessionLabel(detail, label = "遊玩") {
+    if (!detail.sessionStartsAt) return label + "時間未記錄";
     const date = new Date(detail.sessionStartsAt);
-    return "開場 " + date.toLocaleString("zh-TW", {
+    return label + " " + date.toLocaleString("zh-TW", {
       timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", minute: "2-digit", hourCycle: "h23"
     });
@@ -1250,7 +1255,7 @@
         cardBalances.set(body.cardId, balance);
         selectCard({ ...selectedCard, balance });
         if (body.action === "debit") {
-          for (const id of ["originalPrice", "debitAmount", "item"]) byId(id).value = "";
+          for (const id of ["originalPrice", "debitAmount", "item", "directDebitSessionStart"]) byId(id).value = "";
           updateDiscountPreview();
         } else {
           byId("creditAmount").value = "";
@@ -1307,11 +1312,20 @@
   byId("originalPrice").oninput = () => updateDiscountPreview({ clearManual: true });
   byId("debitAmount").oninput = () => updateDiscountPreview();
   byId("debitCardId").oninput = () => updateDiscountPreview();
-  byId("debit").onclick = () => submitMoney({
-    action: "debit", cardId: byId("debitCardId").value, originalPrice: Number(byId("originalPrice").value),
-    amount: Number(byId("debitAmount").value), workId: byId("item").value,
-    discountPolicyId: currentProgram?.discountRoundingPolicy || "staff_confirmed_manual_amount"
-  });
+  byId("debit").onclick = () => {
+    const workId = byId("item").value.trim();
+    const playTime = byId("directDebitSessionStart").value;
+    if (!workId || !playTime) {
+      out.textContent = "請填寫劇本或消費項目，以及遊玩日期與時間。";
+      return;
+    }
+    return submitMoney({
+      action: "debit", sessionStartsAt: new Date(playTime + "+08:00").toISOString(),
+      cardId: byId("debitCardId").value, originalPrice: Number(byId("originalPrice").value),
+      amount: Number(byId("debitAmount").value), workId,
+      discountPolicyId: currentProgram?.discountRoundingPolicy || "staff_confirmed_manual_amount"
+    });
+  };
   let pendingRefund;
   byId("reverse").onclick = async () => {
     if (moneyInFlight) return;
@@ -1394,9 +1408,7 @@
   });
   byId("dailyDate").value = taipeiToday();
   loadProgram().then(allowed => {
-    if (allowed) return Promise.all([loadPending(), loadDaily(), refreshInbox().then(() => {
-      byId("inboxShortcut").hidden = false;
-    })]);
+    if (allowed) return Promise.all([loadPending(), loadDaily(), !byId("inboxShortcut").hidden && refreshInbox()]);
   });
 })();
 </script></body></html>
