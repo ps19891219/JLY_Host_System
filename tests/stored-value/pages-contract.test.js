@@ -159,3 +159,11 @@ test("assigned host can submit calculated settlement but staff confirmation requ
   assert.equal(docs.get(path).report.cardTotal, 1800);
   assert.equal((await sessions.confirmSettlement(db, studio, { date, sessionId, actor, now })).idempotent, true);
 });
+test("host settlement has a separate staff entry and is absent from the member card", () => {
+  assert.doesNotMatch(read("pages/studio-member-card.html"), /hostSettlementPanel|submit_host_settlement/);
+  const host = read("pages/studio-stored-value-host.html");
+  assert.match(host, /purpose:'stored_value_staff'/);
+  assert.match(host, /returnPath:'\/pages\/studio-stored-value-host\.html\?studio='/);
+  assert.match(host, /submit_host_settlement/);
+  assert.match(read("pages/studio-stored-value.html"), /copyHostSettlementLink/);
+});

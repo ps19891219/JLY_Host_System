@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>工作室｜當班主持人結算</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#f3f5f9;color:#202838;font:16px system-ui,-apple-system,sans-serif}
+    main{margin:auto;max-width:560px;padding:18px 14px 42px}
+    h1{margin:0 0 12px;font-size:25px}
+    .panel{background:#fff;border-radius:18px;padding:16px}
+    label{display:block;margin-top:12px}
+    input,select,textarea,button{display:block;width:100%;min-width:0;max-width:100%;min-height:44px;margin-top:6px;padding:10px;border:1px solid #d4dae4;border-radius:10px;font:inherit}
+    button{background:#273b5a;color:white;cursor:pointer}
+    button.gray{background:#fff;color:#273b5a}
+    .hidden,[hidden]{display:none!important}
+  </style>
+</head>
+<body>
+<main>
+  <h1>當班主持人結算</h1>
+  <p id="hostState" role="status"></p>
+  <button type="button" id="hostLogin" hidden>使用 LINE 登入</button>
+  <section id="hostSettlementPanel" class="panel hidden">
+    <label>場次日期<input id="hostSettlementDate" type="date"></label>
+    <button type="button" class="gray" id="loadHostSessions">查看我的場次</button>
+    <label>選擇場次<select id="hostSettlementSession"><option value="">請先載入場次</option></select></label>
+    <div id="hostSettlementSummary" role="status"></div>
+    <form id="hostSettlementForm" class="hidden">
+      <label>現金人數<input id="hostCashCount" type="number" min="0" step="1" required></label>
+      <label>現金實收<input id="hostCashReceived" type="number" min="0" step="1" required></label>
+      <label>轉帳人數<input id="hostTransferCount" type="number" min="0" step="1" required value="0"></label>
+      <label>轉帳實收<input id="hostTransferReceived" type="number" min="0" step="1" required value="0"></label>
+      <label>個別優惠或補償（選填，每列填姓名、折減金額和原因，以逗號分隔）
+        <textarea id="hostAdjustments" placeholder="王小明,200,店家補償" rows="2"></textarea>
+      </label>
+      <p id="hostSettlementEstimate" role="status"></p>
+      <label>實收有差額時請註明原因<input id="hostDifferenceReason" maxlength="160"></label>
+      <button id="submitHostSettlement" type="submit">送出給店家確認</button>
+    </form>
+  </section>
+</main>
+<script src="../js/line.js"></script>
+<script>
+(function () {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const studioId = new URLSearchParams(location.search).get('studio');
+  const show = (element, visible = true) => element.classList.toggle('hidden', !visible);
+  const formatMoney = amount => 'NT$ ' + Number(amount).toLocaleString('zh-TW');
+  const state = byId('hostState'), login = byId('hostLogin');
+  function showLogin() {
+    state.textContent = '請使用已被指派為主持人的 LINE 帳號登入。';
+    login.hidden = false;
+  }
+  async function api(method, body, suffix = '') {
+    const params = new URLSearchParams(suffix);
+    params.set('studio', studioId);
+    const response = await fetch('/api/stored-value-member?' + params.toString(), {
+      method, cache:'no-store', headers:{'Content-Type':'application/json'},
+      body:body ? JSON.stringify({...body, studioId}) : undefined
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || 'host_checkout_failed');
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+  if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(studioId || '')) {
+    state.textContent = '缺少有效的工作室連結。';
+    return;
+  }
+  login.onclick = async () => {
+    try {
+      await window.JLYLineLogin.start({returnPath:'/pages/studio-stored-value-host.html?studio=' + encodeURIComponent(studioId),
+        returnUrl:location.href, purpose:'stored_value_staff'});
+    } catch { state.textContent = '無法開始 LINE 登入，請重試。'; }
+  };
+  const hostDate = byId('hostSettlementDate'), hostSession = byId('hostSettlementSession');
+  const hostSummary = byId('hostSettlementSummary'), hostForm = byId('hostSettlementForm');
+  let hostView;
+  hostDate.value = new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10);
+  const hostSelection = () => ({date: hostDate.value, sessionId: hostSession.value});
+  function resetHostSettlement(message = '') {
+    hostSummary.textContent = message;
+    hostView = null;
+    show(hostForm, false);
+  }
+  hostDate.onchange = () => {
+    hostSession.replaceChildren(new Option('請先載入場次', ''));
+    resetHostSettlement();
+  };
+  byId('loadHostSessions').onclick = async () => {
+    const date = hostDate.value;
+    if (!date) return;
+    hostDate.onchange();
+    try {
+      const {items} = await api('GET', null, new URLSearchParams({type:'host_sessions', date}).toString());
+      if (hostDate.value !== date) return;
+      hostSession.replaceChildren(new Option(items.length ? '請選擇場次' : '這天沒有指派給你的場次', ''));
+      for (const item of items) hostSession.add(new Option(`${item.time}｜${item.title}`, item.id));
+    } catch (error) {
+      resetHostSettlement('無法讀取當班場次，請確認登入身分。');
+      if (error.status === 401) showLogin();
+    }
+  };
+  hostSession.onchange = async () => {
+    const selection = hostSelection();
+    resetHostSettlement(selection.sessionId ? '讀取中…' : '');
+    if (!selection.sessionId) return;
+    try {
+      const {view} = await api('GET', null, new URLSearchParams({type:'host_settlement', ...selection}).toString());
+      if (JSON.stringify(selection) !== JSON.stringify(hostSelection())) return;
+      hostView = view;
+      hostSummary.replaceChildren();
+      const summary = [
+        `${view.session.time}｜${view.session.title}｜${view.headcount} 位`,
+        `使用會員卡：${view.cardCount} 位｜${view.cardTotal == null ? '有金額待店家核對' : formatMoney(view.cardTotal)}`,
+        `已扣款 ${view.approvedCardCount} 位｜待店家扣款 ${view.cardCount - view.approvedCardCount} 位`,
+        `剩餘現金／轉帳：${view.otherCount} 位｜應收 ${formatMoney(view.otherExpected)}`
+      ];
+      if (view.report) summary.push(
+        `現金實收 ${formatMoney(view.report.cashReceived)}｜轉帳實收 ${formatMoney(view.report.transferReceived)}`,
+        view.report.status === 'settled' ? '店家已確認結算。' : '已送出，等待店家確認。');
+      for (const text of summary) {
+        const line = document.createElement('p');
+        line.textContent = text;
+        hostSummary.append(line);
+      }
+      if (!view.report) {
+        hostForm.reset();
+        byId('hostCashCount').value = view.otherCount;
+        byId('hostCashReceived').value = view.otherExpected;
+        renderHostEstimate();
+        show(hostForm);
+      }
+    } catch { resetHostSettlement('無法讀取結算，請確認你是這個場次的當班主持人。'); }
+  };
+  function hostAdjustments() {
+    return byId('hostAdjustments').value.split(/\r?\n/).filter(line => line.trim()).map(line => {
+      const [player, amount, ...reason] = line.split(',').map(part => part.trim());
+      return {player, amount: -Number(amount), reason:reason.join(',')};
+    });
+  }
+  function renderHostEstimate() {
+    if (!hostView) return;
+    const adjustments = hostAdjustments();
+    const adjustmentTotal = adjustments.reduce((sum, row) => sum + row.amount, 0);
+    const expected = hostView.otherExpected + adjustmentTotal;
+    const received = Number(byId('hostCashReceived').value) + Number(byId('hostTransferReceived').value);
+    byId('hostSettlementEstimate').textContent = adjustments.some(row => !row.player || !row.reason || !Number.isSafeInteger(row.amount) || row.amount >= 0)
+      ? '請核對優惠或補償的姓名、正整數金額和原因。'
+      : `調整後應收 ${formatMoney(expected)}｜實收差額 ${formatMoney(received - expected)}`;
+  }
+  hostForm.oninput = renderHostEstimate;
+  hostForm.onsubmit = async event => {
+    event.preventDefault();
+    const control = byId('submitHostSettlement');
+    if (control.disabled || !hostView?.session) return;
+    const adjustments = hostAdjustments();
+    if (adjustments.some(row => !row.player || !row.reason || !Number.isSafeInteger(row.amount) || row.amount >= 0)) return;
+    const body = {action:'submit_host_settlement', ...hostSelection(), adjustments,
+      cashCount:Number(byId('hostCashCount').value), cashReceived:Number(byId('hostCashReceived').value),
+      transferCount:Number(byId('hostTransferCount').value), transferReceived:Number(byId('hostTransferReceived').value),
+      differenceReason:byId('hostDifferenceReason').value};
+    if (!confirm(`確認送出現金實收 ${formatMoney(body.cashReceived)}、轉帳實收 ${formatMoney(body.transferReceived)} 給店家？`)) return;
+    control.disabled = true;
+    try {
+      await api('POST', body);
+      await hostSession.onchange();
+    } catch (error) {
+      byId('hostSettlementEstimate').textContent = error.message === 'stored_value_settlement_difference_reason_required'
+        ? '實收金額或人數不同，請填寫原因。' : '結算未送出，請核對人數、金額後重試。';
+    } finally { control.disabled = false; }
+  };
+  show(byId('hostSettlementPanel'));
+  byId('loadHostSessions').onclick();
+})();
+</script>
+</body>
+</html>

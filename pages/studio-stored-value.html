@@ -110,6 +110,7 @@
   </div><button type="button" class="gray" id="findAnotherMember">搜尋／更換會員</button></section>
   <section id="historyPanel" class="panel"></section>
   <section id="settlementPanel" class="panel">
+    <button type="button" class="gray" id="copyHostSettlementLink">複製主持人結算連結</button>
     <label>場次日期<input type="date" id="settlementDate"></label>
     <button type="button" class="gray" id="loadSettlementSessions">載入場次</button>
     <label>選擇場次<select id="settlementSession"><option value="">請先載入場次</option></select></label>
@@ -763,6 +764,14 @@
       resetSettlementSummary(error.message === "stored_value_host_access_denied" ? "請先設定人數與主持人。" : "暫時無法讀取場次結算。");
     }
   }
+  byId("copyHostSettlementLink").onclick = async () => {
+    const link = new URL("studio-stored-value-host.html", location.href);
+    link.search = new URLSearchParams({studio: studioId});
+    try {
+      await navigator.clipboard.writeText(link.href);
+      out.textContent = "已複製主持人結算連結。";
+    } catch { prompt("請複製主持人結算連結。", link.href); }
+  };
   byId("openSettlement").onclick = () => {
     settlementDate.value ||= taipeiToday();
     openPanel(byId("settlementPanel"), "場次結算");
