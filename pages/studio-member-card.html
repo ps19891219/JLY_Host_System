@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="../css/style.css">
   <style>
     *{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#202838;font:16px system-ui,-apple-system,sans-serif}.wrap{max-width:560px;margin:auto;padding:18px 14px 42px}.rainbow{border-radius:22px;padding:24px;color:#fff;background:linear-gradient(135deg,#ef476f,#f7b32b,#45b69c,#4361ee,#9b5de5);box-shadow:0 14px 32px #4361ee33}.balance{font-size:34px;font-weight:800}.panel{background:#fff;border-radius:18px;padding:16px;margin-top:14px;box-shadow:0 3px 14px #26344a0d}.muted{color:#697386}.hidden{display:none!important}input,textarea,button{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin-top:9px;border:1px solid #d4dae4;border-radius:11px}button{background:#273b5a;color:#fff;cursor:pointer}button.gray{background:#fff;color:#273b5a}.line{background:#06c755;border-color:#06c755}.transaction{padding:10px 0;border-top:1px solid #edf0f5;display:flex;justify-content:space-between;gap:12px}.transaction:first-child{border-top:0}.positive{color:#137b51}.negative{color:#ad3544}.artwork-note{font-size:12px;opacity:.9}
+    .kaiwei-card-artwork img{display:block;width:100%;height:auto;border-radius:12px}
   </style>
 </head>
 <body>
@@ -37,7 +38,9 @@
     <textarea id="applicantNote" maxlength="500" placeholder="補充說明"></textarea><button id="applicationButton">送出申請</button><button class="gray" id="backToClaimButton">返回會員編號認領</button>
   </section>
   <section class="panel hidden" id="cardPanel">
-    <img id="kaiweiCardArtwork" class="hidden" src="../assets/kaiwei-member-card.jpg" alt="凱崴私團 BUNORMAL STUDIO 終身會員卡" width="1206" height="804" style="display:block;width:100%;height:auto">
+    <div id="kaiweiCardArtwork" class="kaiwei-card-artwork hidden">
+      <img src="../assets/kaiwei-card-straight.jpg" alt="凱崴私團 BUNORMAL STUDIO 終身會員卡" width="1000" height="638">
+    </div>
     <h1 id="memberName">會員卡</h1>
     <p>會員編號 <strong id="number"></strong></p>
     <div>目前可用餘額</div><div class="balance" id="balance">—</div><p id="benefit">會員權益依工作室方案為準</p>

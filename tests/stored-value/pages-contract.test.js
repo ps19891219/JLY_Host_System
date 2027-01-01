@@ -13,9 +13,10 @@ test("Kaiwei player and staff install manifests open their own Studio-scoped ent
 });
 test("member card uses one Studio-scoped URL and unified API",()=>{const s=read("pages/studio-member-card.html");assert.match(s,/\/api\/stored-value-member/);assert.match(s,/get\('studio'\)/);assert.match(s,/studioId/);assert.match(s,/等待店家確認/);assert.doesNotMatch(s,/享 9 折|KW-8F42P7/);});
 test("member card supports LINE login, application, claim, rebind and prepared transaction display",()=>{const s=read("pages/studio-member-card.html");assert.match(s,/JLYLineLogin\.start/);assert.match(s,/request_purchase/);assert.match(s,/action:'claim'/);assert.match(s,/action:'rebind'/);assert.match(s,/recentTransactions/);assert.match(s,/type:'transactions'/);});
-test("Kaiwei member page displays the original card image above the live account fields", () => {
+test("Kaiwei member page displays the straightened card image above the live account fields", () => {
   const page = read("pages/studio-member-card.html");
-  assert.match(page, /id="kaiweiCardArtwork"[^>]*kaiwei-member-card\.jpg[^>]*width="1206" height="804"[^>]*height:auto[^>]*>\s*<h1 id="memberName"/);
+  assert.match(page, /id="kaiweiCardArtwork"[^>]*>\s*<img[^>]*kaiwei-card-straight\.jpg[^>]*width="1000" height="638"[^>]*>\s*<\/div>\s*<h1 id="memberName"/);
+  assert.match(page, /\.kaiwei-card-artwork img\{[^}]*width:100%;height:auto/);
   assert.match(page, /if\(studioId==='kaiwei-private'\) byId\('kaiweiCardArtwork'\)/);
   const artwork = fs.readFileSync(path.join(__dirname, "../../assets/kaiwei-member-card.jpg"));
   assert.equal(require("node:crypto").createHash("sha256").update(artwork).digest("hex"),
