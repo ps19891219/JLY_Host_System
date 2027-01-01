@@ -266,9 +266,9 @@ async function loadSettlement(tx, studioId, date, sessionId, hostPersonId = null
   return { path, session, current, rows };
 }
 
-async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, open, now }) {
+async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, open, now, allowTestDates = false }) {
   if (typeof open !== "boolean") M.fail("stored_value_session_intake_invalid");
-  if (open && date !== M.taipeiDate(now)) M.fail("stored_value_session_intake_not_today");
+  if (open && !allowTestDates && date !== M.taipeiDate(now)) M.fail("stored_value_session_intake_not_today");
   return db.transact(async tx => {
     const dayKey = dayPath(studioId, date);
     const key = settlementPath(studioId, sessionId);

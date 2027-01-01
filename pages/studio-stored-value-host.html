@@ -112,7 +112,7 @@
     resetHostSettlement(selection.sessionId ? '讀取中…' : '');
     if (!selection.sessionId) return;
     try {
-      const {view} = await api('GET', null, new URLSearchParams({type:'host_settlement', ...selection}).toString());
+      const {view, allowTestDates} = await api('GET', null, new URLSearchParams({type:'host_settlement', ...selection}).toString());
       if (JSON.stringify(selection) !== JSON.stringify(hostSelection())) return;
       hostView = view;
       hostSummary.replaceChildren();
@@ -159,7 +159,7 @@
         const intake = document.createElement('button');
         intake.type = 'button';
         intake.textContent = view.debitOpen ? '關閉扣抵' : '開放扣抵';
-        if (!view.debitOpen && selection.date !== new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10)) {
+        if (!view.debitOpen && !allowTestDates && selection.date !== new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10)) {
           intake.disabled = true;
           intakeStatus.textContent = '只能開放台灣時間當日的場次。';
         } else if (!view.debitOpen && !(view.session.originalPrice > 0)) {

@@ -61,7 +61,7 @@ async function createClaimRequest(db, { studioId, lineUserId, memberNumber, oper
   });
 }
 
-async function createDebitRequest(db, { studioId, cardId, lineUserId, operationId, now, note = "", originalPrice = null, sessionStartsAt = null, sessionId = null, sessionDate = null, expectedPrice = null, requireOpen = false, paymentMode = null, paymentMethod = "cash", topupAmount = 0, manualPassword = null }) {
+async function createDebitRequest(db, { studioId, cardId, lineUserId, operationId, now, note = "", originalPrice = null, sessionStartsAt = null, sessionId = null, sessionDate = null, expectedPrice = null, requireOpen = false, allowTestDates = false, paymentMode = null, paymentMethod = "cash", topupAmount = 0, manualPassword = null }) {
   const scope = M.studioId(studioId), line = txt(lineUserId);
   M.isoDate(now); if (!line) M.fail("stored_value_line_identity_required");
   const id = requestId("debit", scope, line, operationId);
@@ -94,7 +94,7 @@ async function createDebitRequest(db, { studioId, cardId, lineUserId, operationI
       if (!session || session.status === "cancelled") M.fail("stored_value_session_missing");
       settlementPath = DebitSessions.settlementPath(scope, sessionId);
       settlement = await tx.get(settlementPath);
-      if (requireOpen && !manual && (sessionDate !== M.taipeiDate(now) || session.debitOpen !== true ||
+      if (requireOpen && !manual && ((!allowTestDates && sessionDate !== M.taipeiDate(now)) || session.debitOpen !== true ||
           settlement?.debitOpen !== true || !settlement.hostPersonId || settlement.studioId !== scope)) {
         M.fail("stored_value_session_intake_closed");
       }

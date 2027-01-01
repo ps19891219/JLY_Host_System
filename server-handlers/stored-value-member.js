@@ -36,6 +36,7 @@ module.exports = async function storedValueMember(req, res) {
       Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data, "stored_value.view"));
     }
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
+    const allowTestDates = process.env.VERCEL_ENV === "preview" && Flags.testMode();
     const programSnap = await db.collection("storedValuePrograms").doc(studioId).get();
     const program = Commands.assertProgram(programSnap.exists ? programSnap.data() : null, studioId, { requireActive: true });
     const publicProgram = Commands.programView(program);
@@ -58,7 +59,7 @@ module.exports = async function storedValueMember(req, res) {
       }
       if (txt(query.type) === "host_settlement") {
         const view = await DebitSessions.settlementView(createFirestoreAdapter(db), studioId, txt(query.date), txt(query.sessionId), await hostPersonId());
-        return send(res, 200, { success: true, view });
+        return send(res, 200, { success: true, view, allowTestDates });
       }
 
       if (txt(query.type) === "notifications") {
@@ -92,7 +93,7 @@ module.exports = async function storedValueMember(req, res) {
       if (link.status === "pending") return send(res, 200, { success: true, state: "pending", studioId, program: publicProgram });
       if (link.status !== "active") return send(res, 200, { success: true, state: "unbound", studioId, program: publicProgram });
       if (txt(query.type) === "debit_sessions") {
-        if (query.date !== M.taipeiDate(new Date().toISOString())) return send(res, 200, { success: true, items: [] });
+        if (!allowTestDates && query.date !== M.taipeiDate(new Date().toISOString())) return send(res, 200, { success: true, items: [] });
         const snapshot = await db.doc(DebitSessions.dayPath(studioId, query.date)).get();
         const day = snapshot.data();
         return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions.filter(item => item.status !== "cancelled" && item.debitOpen === true) : [] });
@@ -126,7 +127,7 @@ module.exports = async function storedValueMember(req, res) {
       return send(res, 200, { success: true, ...result });
     }
     if (action === "set_host_intake") {
-      const result = await DebitSessions.setSessionIntake(adapter, studioId, { ...body, hostPersonId: await hostPersonId(), now });
+      const result = await DebitSessions.setSessionIntake(adapter, studioId, { ...body, hostPersonId: await hostPersonId(), now, allowTestDates });
       return send(res, 200, { success: true, ...result });
     }
     if (action === "submit_host_settlement") {
@@ -157,7 +158,7 @@ module.exports = async function storedValueMember(req, res) {
       if (!txt(body.note) || body.originalPrice == null) M.fail("stored_value_consumption_item_required");
       M.isoDate(body.sessionStartsAt);
     }
-    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, sessionId: body.sessionId, sessionDate: body.sessionDate, expectedPrice: body.expectedPrice, requireOpen: true, paymentMode: body.paymentMode ?? "balance", manualPassword: !txt(body.sessionId) ? body.employeePassword : null, paymentMethod: body.paymentMethod, topupAmount: body.topupAmount, note: body.note, originalPrice: body.originalPrice, sessionStartsAt: body.sessionStartsAt }) });
+    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, sessionId: body.sessionId, sessionDate: body.sessionDate, expectedPrice: body.expectedPrice, requireOpen: true, allowTestDates, paymentMode: body.paymentMode ?? "balance", manualPassword: !txt(body.sessionId) ? body.employeePassword : null, paymentMethod: body.paymentMethod, topupAmount: body.topupAmount, note: body.note, originalPrice: body.originalPrice, sessionStartsAt: body.sessionStartsAt }) });
     if (action === "member_application") return send(res, 200, { success: true, studioId, ...await Requests.createMemberApplication(adapter, { studioId, lineUserId, operationId: body.operationId, now, name: body.name, contact: body.contact, note: body.note }) });
     if (action === "rebind") {
       await RateLimit.consumeClaimAttempt(db, { studioId, lineUserId, now });
