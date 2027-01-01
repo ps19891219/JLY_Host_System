@@ -50,6 +50,16 @@ test("staff opens a paginated member list and selects the original debit for ref
   assert.match(page, /content\.replaceChildren\(out, panel\)/);
   assert.match(page, /id="transactionId" type="hidden"/);
   assert.match(page, /refundOnly && !debit/);
-  assert.match(page, /chooseRefund\(cardId, item\.operationId/);
+  assert.match(page, /chooseRefund\(item\.cardId, item\.operationId/);
   assert.match(page, /quote\.remaining <= 0/);
+});
+
+test("staff opens Studio-wide history by default and can filter to one member", () => {
+  const page = read("pages/studio-stored-value.html");
+  assert.match(page, /byId\("allTransactions"\).onclick = openAllTransactions/);
+  assert.match(page, /loadCardTransactions\(null, panel, false\)/);
+  assert.match(page, /findMember\("history"\)/);
+  const indexes = JSON.parse(read("firestore.indexes.json")).indexes;
+  assert.ok(indexes.some(index => index.collectionGroup === "storedValueAdminTransactionViews"
+    && index.fields.map(field => field.fieldPath).join(",") === "studioId,createdAt,operationId"));
 });

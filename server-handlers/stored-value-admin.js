@@ -94,14 +94,27 @@ module.exports = async function storedValueAdmin(req, res) {
     }
     if (type === "transactions") {
       const cardId = txt(query.cardId);
-      if (!cardId) M.fail("stored_value_card_required");
-      const card = await db.collection("storedValueAdminViews").doc(cardId).get();
-      if (!card.exists || card.data().studioId !== studioId) M.fail("stored_value_card_missing");
-      let history = db.collection("storedValueAdminTransactionViews").where("studioId", "==", studioId).where("cardId", "==", cardId)
-        .orderBy("createdAt", "desc").orderBy("operationId", "desc").limit(limit);
+      let history = db.collection("storedValueAdminTransactionViews").where("studioId", "==", studioId);
+      if (cardId) {
+        const card = await db.collection("storedValueAdminViews").doc(cardId).get();
+        if (!card.exists || card.data().studioId !== studioId) M.fail("stored_value_card_missing");
+        history = history.where("cardId", "==", cardId);
+      }
+      history = history.orderBy("createdAt", "desc").orderBy("operationId", "desc").limit(limit);
       const after = txt(query.after), afterId = txt(query.afterId);
       if (after || afterId) { M.isoDate(after); if (!afterId) M.fail("stored_value_transaction_cursor_invalid"); history = history.startAfter(after, afterId); }
       const snap = await history.get(), items = snap.docs.map(doc => ({ id: doc.id, ...doc.data() })), last = items[items.length - 1];
+      if (!cardId && items.length) {
+        const ids = [...new Set(items.map(item => item.cardId).filter(Boolean))];
+        const cards = ids.length ? await db.getAll(...ids.map(id => db.collection("storedValueAdminViews").doc(id))) : [];
+        const members = new Map(cards.filter(doc => doc.exists && doc.data().studioId === studioId)
+          .map(doc => [doc.id, doc.data()]));
+        for (const item of items) {
+          const member = members.get(item.cardId);
+          item.memberNumber = member?.memberNumber || null;
+          item.holderName = member?.holderName || null;
+        }
+      }
       return send(res, 200, { success: true, studioId, items, next: items.length === limit && last ? { after: last.createdAt, afterId: last.operationId } : null, readModel: "storedValueAdminTransactionViews" });
     }
     if (type === "daily") {
