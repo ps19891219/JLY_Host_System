@@ -135,7 +135,7 @@
   <section class="panel"><h2>建立終身會員卡</h2><div class="grid"><label>會員姓名<input id="issueName" maxlength="80" autocomplete="off"></label><label id="issuePersonField" hidden>確認同名會員<select id="issuePersonChoice"></select></label><p id="issueLookupStatus" role="status"></p><label>指定會員編號（選填）<input id="issueNumber" maxlength="21" autocapitalize="characters" placeholder="例如 000029"></label><label>開始使用日期與時間<input id="activation" type="datetime-local" aria-describedby="activationHelp" required><small id="activationHelp" class="muted date-help">到了這個時間，已確認收款的會員卡才可扣款。</small></label><label>原始購卡日期（選填）<input id="purchased" type="date"></label><label>開卡方式<select id="issueType"><option value="initial_credit">確認已收款並開卡</option><option value="legacy_opening_balance">舊會員補登</option></select></label><label>舊卡餘額（可填 0）<input id="issueBalance" type="number" min="0" step="1"></label><label>收款憑證／備註<input id="issueReference" maxlength="160"></label></div><p class="muted">編號留空會自動配號。新卡固定入帳 NT$10,000。</p><button id="issue">確認開卡</button></section>
   <section class="panel"><h2>調整開始使用時間</h2><div class="grid"><input id="activationCardId" placeholder="Card ID"><label>新的開始使用日期與時間<input id="activationUpdate" type="datetime-local"></label></div><p class="muted">付款、LINE 認領與開始使用時間彼此獨立；異動會留下 Audit。</p><button id="updateActivation">更新啟用時間</button></section>
   <section class="panel"><h2>會員卡狀態</h2><div class="grid"><input id="statusCardId" placeholder="Card ID"><select id="cardStatusAction"><option value="suspend">暫停使用</option><option value="resume">恢復使用</option><option value="close">永久關閉</option></select><input id="statusReason" placeholder="異動原因（必填）"></div><p class="muted">停用卡片不可扣款；恢復後仍須符合已收款及啟用時間。永久關閉不可恢復，帳本與交易紀錄保留。</p><button id="updateCardStatus" class="danger">確認狀態異動</button></section>
-  <section class="panel"><h2>入帳／續儲／舊卡補登</h2><div class="grid"><input id="creditCardId" placeholder="Card ID"><select id="creditType"><option value="initial_credit">首次入帳</option><option value="topup_credit">續儲</option><option value="legacy_opening_balance">舊卡期初餘額</option></select><input id="creditAmount" type="number" step="1" placeholder="整數元"><input id="reference" placeholder="收款參考"></div><button id="credit">確認入帳</button></section>
+  <section class="panel"><h2>入帳／續儲／舊卡補登</h2><div class="grid"><input id="creditCardId" placeholder="Card ID"><select id="creditType"><option value="initial_credit">首次入帳</option><option value="topup_credit" selected>續儲</option><option value="legacy_opening_balance">舊卡期初餘額</option></select><input id="creditAmount" type="number" step="1" placeholder="整數元"><label>收款紀錄（必填）<input id="reference" maxlength="160" placeholder="例如現金或匯款末五碼"><button id="creditCash" class="gray" type="button">填入現金收款</button></label></div><button id="credit">確認入帳</button></section>
   <section class="panel"><h2>店員直接扣款</h2><div class="grid"><input id="debitCardId" placeholder="Card ID"><input id="originalPrice" type="number" min="1" step="1" placeholder="原價"><input id="debitAmount" type="number" min="1" step="1" placeholder="實際扣款金額"><input id="item" placeholder="消費項目／劇本"></div><p id="discountPreview" class="muted" role="status"></p><button id="debit">確認扣款</button></section>
   <section class="panel"><h2>消費退款</h2><div class="grid"><input id="reverseCardId" placeholder="卡片 ID"><input id="transactionId" type="hidden"><input id="reverseAmount" type="number" min="1" step="1" placeholder="退款金額（留空退剩餘全額）"><input id="reverseReason" placeholder="退款原因（選填）"></div><p id="refundSelection"></p><p id="refundPreview" class="muted" role="status"></p><button id="backToRefundList" type="button" class="gray">選擇其他扣款</button><button id="reverse" disabled>確認退回會員卡</button></section>
   <details class="panel"><summary>進階：儲值款退現</summary><div class="grid"><input id="refundCardId" placeholder="Card ID"><input id="topupTransactionId" placeholder="原續儲 Operation ID"><input id="refundReason" placeholder="退款原因"></div><button id="refundTopup" class="danger">建立退款扣項</button></details>
@@ -202,6 +202,7 @@
     resultHome.insertBefore(out, dialog);
   });
   function findMember(target = null) {
+    if (!dialog.open && searchTerm) clearMemberSearch();
     nextMemberOperation = target;
     const title = target ? operationTitles[target] + "｜選擇會員" : "會員查詢";
     openPanel(memberSearch, title);
@@ -367,16 +368,23 @@
       for (const card of data.items) {
         cardBalances.set(card.cardId, card.balance);
         const row = document.createElement("div");
-        row.className = "row";
+        row.className = "pending-card";
         row.textContent = `${card.memberNumber}｜${card.holderName || card.personId}｜餘額 NT$ ${Number(card.balance || 0).toLocaleString("zh-TW")}`;
         if (selectedCard?.cardId === card.cardId) selectCard(card);
-        row.append(button("選擇會員", () => {
+        const actions = document.createElement("div");
+        actions.className = "home-actions";
+        function useMember(operation) {
           selectCard(card);
-          const target = nextMemberOperation;
           nextMemberOperation = null;
-          if (target) openMemberOperation(target);
+          if (operation) openMemberOperation(operation);
           else openMemberActions();
-        }, "gray"));
+        }
+        actions.append(button("選擇會員", () => useMember(nextMemberOperation), "gray"));
+        if (activePanel !== memberSearch) {
+          actions.append(button("儲值", () => useMember("creditType"), "gray"),
+            button("扣款", () => useMember("originalPrice"), "gray"));
+        }
+        row.append(actions);
         target.append(row);
       }
       if (!append && !data.items.length) target.textContent = "找不到符合的會員卡。";
@@ -389,7 +397,14 @@
     event.preventDefault();
     const term = byId("memberQuery").value.trim();
     memberSearch.toggleAttribute("data-filtered", Boolean(term));
-    if (!term && activePanel !== memberSearch) return;
+    byId("memberQuery").blur();
+    if (activePanel !== memberSearch) {
+      selectedCard = null;
+      byId("selectedMember").textContent = "";
+      for (const id of cardFields) byId(id).value = "";
+      clearMemberInputs();
+      if (!term) return;
+    }
     searchTerm = term;
     hasSearched = true;
     byId("refreshCards").hidden = false;
@@ -499,7 +514,9 @@
         more.textContent = "載入更多";
       } catch (error) {
         if (!isCurrent()) return;
-        status.textContent = "讀取交易失敗：" + error.message;
+        status.textContent = error.message === "9"
+          ? "交易紀錄查詢尚未就緒，請稍後重試。你也可以先查單一會員的交易。"
+          : "暫時無法讀取交易紀錄，請重試。";
         more.textContent = "重試";
         more.hidden = false;
       }
@@ -778,6 +795,9 @@
         if (body.action === "debit") {
           for (const id of ["originalPrice", "debitAmount", "item"]) byId(id).value = "";
           updateDiscountPreview();
+        } else {
+          byId("creditAmount").value = "";
+          byId("reference").value = "";
         }
       }
       if (activePanel !== operationPanel) return;
@@ -792,10 +812,18 @@
       out.scrollIntoView({ block: "nearest" });
     }
   }
+  byId("creditCash").onclick = () => { byId("reference").value = "現金收款"; };
   byId("credit").onclick = () => {
+    const paymentReference = byId("reference").value.trim();
+    if (!paymentReference) {
+      out.classList.remove("success");
+      out.textContent = "請填寫收款紀錄，或點「填入現金收款」。";
+      out.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const type = byId("creditType").value;
     const amount = type === "initial_credit" && currentProgram ? currentProgram.initialCredit : Number(byId("creditAmount").value);
-    return submitMoney({ action: "credit", cardId: byId("creditCardId").value, type, amount, paymentReference: byId("reference").value });
+    return submitMoney({ action: "credit", cardId: byId("creditCardId").value, type, amount, paymentReference });
   };
   function updateDiscountPreview({ clearManual = false } = {}) {
     const original = Number(byId("originalPrice").value), rate = currentProgram?.discountBasisPoints;
@@ -873,7 +901,7 @@
     }
   };
   byId("refundTopup").onclick=()=>send({action:"refund_topup",cardId:byId("refundCardId").value,transactionId:byId("topupTransactionId").value,reason:byId("refundReason").value,operationId:op("refund")}).catch(error=>out.textContent="失敗："+error.message);
-  byId("refreshCards").onclick = () => {
+  function clearMemberSearch() {
     selectedCard = null;
     byId("selectedMember").textContent = "";
     for (const id of cardFields) byId(id).value = "";
@@ -887,6 +915,9 @@
     byId("refreshCards").hidden = true;
     byId("moreCards").hidden = true;
     byId("memberQuery").value = "";
+  }
+  byId("refreshCards").onclick = () => {
+    clearMemberSearch();
     findMember(nextMemberOperation);
   };
   byId("refreshPending").onclick=()=>loadPending();byId("loadDaily").onclick=loadDaily;byId("backToStudio").onclick=()=>location.href="studio-detail.html?studio="+encodeURIComponent(studioId);
