@@ -132,7 +132,7 @@
   </div><p class="muted">正式啟用前必須確認折扣尾數、退款、預付卡法規及個資規則。開出第一張卡後，金額與會員編號規則會鎖定。</p><button id="saveProgram">儲存方案設定</button></details>
   </section>
   <section id="pendingPanel" class="panel"><button id="refreshPending" class="gray">重新整理</button><div id="pendingList" class="pending"></div><button id="morePending" class="gray" hidden>載入更多</button></section>
-  <section class="panel"><h2>建立終身會員卡</h2><div class="grid"><label>會員姓名<input id="issueName" maxlength="80" autocomplete="off"></label><button id="lookupIssue" type="button" class="gray">查重／尋找既有會員</button><label>選擇會員<select id="issuePersonChoice"><option value="">請先查重</option></select></label><p id="issueLookupStatus" role="status"></p><label>指定會員編號（選填）<input id="issueNumber" maxlength="21" autocapitalize="characters" placeholder="例如 000029"></label><label>開始使用日期與時間<input id="activation" type="datetime-local" aria-describedby="activationHelp" required><small id="activationHelp" class="muted date-help">到了這個時間，已確認收款的會員卡才可扣款。</small></label><label>原始購卡日期（選填）<input id="purchased" type="date"></label><label>開卡方式<select id="issueType"><option value="initial_credit">確認已收款並開卡</option><option value="legacy_opening_balance">舊會員補登</option></select></label><label>舊卡餘額（可填 0）<input id="issueBalance" type="number" min="0" step="1"></label><label>收款憑證／備註<input id="issueReference" maxlength="160"></label></div><p class="muted">編號留空會自動配號。新卡固定入帳 NT$10,000。</p><button id="issue">確認開卡</button></section>
+  <section class="panel"><h2>建立終身會員卡</h2><div class="grid"><label>會員姓名<input id="issueName" maxlength="80" autocomplete="off"></label><label id="issuePersonField" hidden>確認同名會員<select id="issuePersonChoice"></select></label><p id="issueLookupStatus" role="status"></p><label>指定會員編號（選填）<input id="issueNumber" maxlength="21" autocapitalize="characters" placeholder="例如 000029"></label><label>開始使用日期與時間<input id="activation" type="datetime-local" aria-describedby="activationHelp" required><small id="activationHelp" class="muted date-help">到了這個時間，已確認收款的會員卡才可扣款。</small></label><label>原始購卡日期（選填）<input id="purchased" type="date"></label><label>開卡方式<select id="issueType"><option value="initial_credit">確認已收款並開卡</option><option value="legacy_opening_balance">舊會員補登</option></select></label><label>舊卡餘額（可填 0）<input id="issueBalance" type="number" min="0" step="1"></label><label>收款憑證／備註<input id="issueReference" maxlength="160"></label></div><p class="muted">編號留空會自動配號。新卡固定入帳 NT$10,000。</p><button id="issue">確認開卡</button></section>
   <section class="panel"><h2>調整開始使用時間</h2><div class="grid"><input id="activationCardId" placeholder="Card ID"><label>新的開始使用日期與時間<input id="activationUpdate" type="datetime-local"></label></div><p class="muted">付款、LINE 認領與開始使用時間彼此獨立；異動會留下 Audit。</p><button id="updateActivation">更新啟用時間</button></section>
   <section class="panel"><h2>會員卡狀態</h2><div class="grid"><input id="statusCardId" placeholder="Card ID"><select id="cardStatusAction"><option value="suspend">暫停使用</option><option value="resume">恢復使用</option><option value="close">永久關閉</option></select><input id="statusReason" placeholder="異動原因（必填）"></div><p class="muted">停用卡片不可扣款；恢復後仍須符合已收款及啟用時間。永久關閉不可恢復，帳本與交易紀錄保留。</p><button id="updateCardStatus" class="danger">確認狀態異動</button></section>
   <section class="panel"><h2>入帳／續儲／舊卡補登</h2><div class="grid"><input id="creditCardId" placeholder="Card ID"><select id="creditType"><option value="initial_credit">首次入帳</option><option value="topup_credit">續儲</option><option value="legacy_opening_balance">舊卡期初餘額</option></select><input id="creditAmount" type="number" step="1" placeholder="整數元"><input id="reference" placeholder="收款參考"></div><button id="credit">確認入帳</button></section>
@@ -634,26 +634,50 @@
   byId("saveProgram").onclick=()=>send({action:"configure_program",name:byId("programName").value,memberNumberPrefix:byId("programPrefix").value,purchasePrice:Number(byId("purchasePrice").value),initialCredit:Number(byId("initialCredit").value),discountBasisPoints:Number(byId("discountBasisPoints").value),discountRoundingPolicy:byId("discountRoundingPolicy").value,businessRulesStatus:byId("businessRulesStatus").value,status:byId("programStatus").value,paymentInformation:{bankName:byId("paymentBankName").value,bankCode:byId("paymentBankCode").value,accountNumber:byId("paymentAccountNumber").value,accountName:byId("paymentAccountName").value,instructions:byId("paymentInstructions").value,visible:byId("paymentVisible").value==="yes"},operationId:op("program")}).catch(error=>out.textContent="方案儲存失敗："+error.message);
   let pendingIssue;
   let lastIssueLookup = null;
-  byId("issueName").oninput = byId("issueNumber").oninput = () => { lastIssueLookup = null; };
-  byId("lookupIssue").onclick = async () => {
-    const name = byId("issueName").value.trim(), number = byId("issueNumber").value.trim();
-    const status = byId("issueLookupStatus"), select = byId("issuePersonChoice");
-    if (!name) { status.textContent = "請先填會員姓名。"; return; }
-    lastIssueLookup = null;
-    try {
-      const data = await request(adminUrl("issue_lookup", { name, number }));
-      if (name !== byId("issueName").value.trim() || number !== byId("issueNumber").value.trim()) return;
-      select.replaceChildren(new Option("請選擇會員", ""));
-      for (const candidate of data.candidates) select.add(new Option(`${candidate.name}｜${candidate.personId.slice(-6)}`, candidate.personId));
-      if (!data.candidates.length) select.add(new Option("建立新會員", "new"));
-      select.value = data.candidates.length === 1 ? data.candidates[0].personId : data.candidates.length ? "" : "new";
-      lastIssueLookup = { name, number, numberTaken: data.numberTaken };
-      status.textContent = data.numberTaken ? "指定的編號已使用，請更換。" :
-        data.candidates.length ? "請核對並選擇既有會員。" : "沒有相同姓名的資料，可建立新會員。";
-    } catch (error) {
-      status.textContent = "查重失敗：" + error.message;
-    }
-  };
+  let issueLookupTimer, issueLookupPending;
+  let issueLookupVersion = 0;
+  const issueName = byId("issueName"), issueNumber = byId("issueNumber");
+  const issueLookupStatus = byId("issueLookupStatus"), issueChoice = byId("issuePersonChoice");
+  const issuePersonField = byId("issuePersonField");
+
+  function lookupIssue() {
+    clearTimeout(issueLookupTimer);
+    const name = issueName.value.trim(), number = issueNumber.value.trim();
+    if (!name || lastIssueLookup) return;
+    if (issueLookupPending) return issueLookupPending;
+    const version = issueLookupVersion;
+    issueLookupStatus.textContent = "正在核對會員資料…";
+    issueLookupPending = (async () => {
+      try {
+        const data = await request(adminUrl("issue_lookup", { name, number }));
+        if (version !== issueLookupVersion) return;
+        issueChoice.replaceChildren(new Option("請選擇會員", ""));
+        for (const candidate of data.candidates) issueChoice.add(new Option(`${candidate.name}｜${candidate.personId.slice(-6)}`, candidate.personId));
+        if (!data.candidates.length) issueChoice.add(new Option("建立新會員", "new"));
+        issueChoice.value = data.candidates.length ? "" : "new";
+        issuePersonField.hidden = !data.candidates.length;
+        lastIssueLookup = { name, number, numberTaken: data.numberTaken };
+        issueLookupStatus.textContent = data.numberTaken ? "指定的編號已使用，請更換。" :
+          data.candidates.length ? "找到同名資料，請確認是哪一位會員。" : "未找到同名資料，可建立新會員。";
+      } catch {
+        if (version === issueLookupVersion) issueLookupStatus.textContent = "暫時無法核對會員資料，按確認開卡可重試。";
+      } finally {
+        if (version === issueLookupVersion) issueLookupPending = null;
+      }
+    })();
+    return issueLookupPending;
+  }
+  function scheduleIssueLookup(event) {
+    clearTimeout(issueLookupTimer);
+    ++issueLookupVersion;
+    lastIssueLookup = issueLookupPending = null;
+    issueChoice.replaceChildren();
+    issuePersonField.hidden = true;
+    issueLookupStatus.textContent = "";
+    if (!event.isComposing && issueName.value.trim()) issueLookupTimer = setTimeout(lookupIssue, 450);
+  }
+  issueName.oninput = issueNumber.oninput = scheduleIssueLookup;
+  issueName.addEventListener("compositionend", scheduleIssueLookup);
   byId("issue").onclick = async () => {
     const control = byId("issue");
     if (control.disabled) return;
@@ -661,12 +685,23 @@
     const rawBalance = byId("issueBalance").value;
     const amount = legacy ? Number(rawBalance) : 10000;
     const paymentReference = byId("issueReference").value.trim();
-    const choice = byId("issuePersonChoice").value, name = byId("issueName").value.trim();
-    const number = byId("issueNumber").value.trim();
-    if (!lastIssueLookup || lastIssueLookup.name !== name || lastIssueLookup.number !== number || lastIssueLookup.numberTaken || !choice) {
-      out.textContent = "請先查重並選擇會員。";
+    const version = issueLookupVersion;
+    const name = issueName.value.trim(), number = issueNumber.value.trim();
+    if (!name) { out.textContent = "請輸入會員姓名。"; return; }
+    control.disabled = true;
+    try {
+      await lookupIssue();
+    } finally {
+      control.disabled = false;
+    }
+    if (version !== issueLookupVersion) return;
+    if (!lastIssueLookup || lastIssueLookup.name !== name || lastIssueLookup.number !== number) {
+      out.textContent = "無法核對會員資料，請重試。";
       return;
     }
+    if (lastIssueLookup.numberTaken) { out.textContent = "指定的編號已使用，請更換。"; return; }
+    const choice = issueChoice.value;
+    if (!choice) { out.textContent = "請確認並選擇同名會員。"; return; }
     const body = {
       action: "issue", personId: choice === "new" ? "" : choice, createPerson: choice === "new", name, number: number || null,
       activationScheduledAt: iso(byId("activation").value),
