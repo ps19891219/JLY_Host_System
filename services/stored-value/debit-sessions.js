@@ -266,7 +266,7 @@ async function loadSettlement(tx, studioId, date, sessionId, hostPersonId = null
   return { path, session, current, rows };
 }
 
-async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, open, now, allowTestDates = false }) {
+async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, open, now, allowTestDates = false, originalPrice }) {
   if (typeof open !== "boolean") M.fail("stored_value_session_intake_invalid");
   if (open && !allowTestDates && date !== M.taipeiDate(now)) M.fail("stored_value_session_intake_not_today");
   return db.transact(async tx => {
@@ -279,9 +279,13 @@ async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, o
     if (!session) M.fail("stored_value_session_missing");
     if (session.status === "cancelled") M.fail("stored_value_session_cancelled");
     if (settlement.report?.status) M.fail("stored_value_session_already_submitted");
-    if (open && !(session.originalPrice > 0)) M.fail("stored_value_session_intake_unpriced");
-    tx.set(dayKey, { ...day, sessions: day.sessions.map(item => item.id === sessionId ? { ...item, debitOpen: open } : item) });
-    tx.set(key, { ...settlement, debitOpen: open, intakeUpdatedAt: now });
+    const needsPrice = open && session.originalPrice == null;
+    if (needsPrice && originalPrice == null) M.fail("stored_value_session_intake_unpriced");
+    if (needsPrice) M.money(M.money(originalPrice, {positive:true}) * settlement.headcount, {positive:true});
+    if (originalPrice != null && !needsPrice && originalPrice !== session.originalPrice) M.fail("stored_value_session_price_changed");
+    const price = needsPrice ? originalPrice : session.originalPrice;
+    tx.set(dayKey, { ...day, sessions: day.sessions.map(item => item.id === sessionId ? { ...item, originalPrice: price ?? null, debitOpen: open } : item) });
+    tx.set(key, { ...settlement, ...(needsPrice ? {configuredPrice: price, priceSetBy:hostPersonId, priceSetAt:now} : {}), debitOpen: open, intakeUpdatedAt: now });
     return { open };
   });
 }

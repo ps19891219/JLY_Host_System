@@ -574,10 +574,12 @@ test("store can import unpriced sessions, confirm an overnight overlap, update p
     /stored_value_session_cancelled/);
   const firstId = (await readDay(first.date)).sessions[0].id;
   const firstRows = [{date:first.date, sessionId:firstId}];
-  await sessions.updateSessions(adapter, STUDIO_ID, {rows:firstRows, originalPrice:1200, actor, now});
   await sessions.assignSessions(adapter, STUDIO_ID, {rows:firstRows, hostPersonId:"test-host", actor, now});
   const intake = { ...firstRows[0], hostPersonId:"test-host", open:true, now };
   await assert.rejects(sessions.setSessionIntake(adapter, STUDIO_ID, intake), /stored_value_session_intake_not_today/);
-  assert.deepEqual(await sessions.setSessionIntake(adapter, STUDIO_ID, {...intake, allowTestDates:true}), {open:true});
+  await assert.rejects(sessions.setSessionIntake(adapter, STUDIO_ID, {...intake, allowTestDates:true}), /stored_value_session_intake_unpriced/);
+  assert.deepEqual(await sessions.setSessionIntake(adapter, STUDIO_ID, {...intake, allowTestDates:true, originalPrice:1200}), {open:true});
+  assert.equal((await readDay(first.date)).sessions[0].originalPrice, 1200);
+  await assert.rejects(sessions.setSessionIntake(adapter, STUDIO_ID, {...intake, allowTestDates:true, originalPrice:1}), /stored_value_session_price_changed/);
   assert.equal(saved.originalPrice, 1200);
 });

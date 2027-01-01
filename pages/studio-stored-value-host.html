@@ -159,24 +159,33 @@
         const intake = document.createElement('button');
         intake.type = 'button';
         intake.textContent = view.debitOpen ? '關閉扣抵' : '開放扣抵';
+        let priceInput;
         if (!view.debitOpen && !allowTestDates && selection.date !== new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10)) {
           intake.disabled = true;
           intakeStatus.textContent = '只能開放台灣時間當日的場次。';
         } else if (!view.debitOpen && !(view.session.originalPrice > 0)) {
-          intake.disabled = true;
-          intakeStatus.textContent = '請先由店家設定場次原價。';
+          const label = document.createElement('label');
+          label.textContent = '每人原價（NT$）';
+          priceInput = document.createElement('input');
+          Object.assign(priceInput, {type:'number', min:'1', step:'1', inputMode:'numeric', required:true});
+          label.append(priceInput);
+          hostSummary.append(label);
+          intake.textContent = '儲存原價並開放扣抵';
         }
         intake.onclick = async () => {
+          if (priceInput && !priceInput.reportValidity()) return;
           intake.disabled = true;
           try {
-            await api('POST', {action:'set_host_intake', ...selection, open:!view.debitOpen});
+            await api('POST', {action:'set_host_intake', ...selection, open:!view.debitOpen,
+              ...(priceInput ? {originalPrice:Number(priceInput.value)} : {})});
             if (JSON.stringify(selection) === JSON.stringify(hostSelection())) await hostSession.onchange();
           } catch (error) {
             intake.disabled = false;
             const messages = {
               stored_value_session_cancelled:'此場次已取消，請另選有效場次。',
               stored_value_session_intake_not_today:'只能開放台灣時間當日的場次。',
-              stored_value_session_intake_unpriced:'請先由店家設定場次原價。',
+              stored_value_session_intake_unpriced:'請先填每人原價。',
+              stored_value_session_price_changed:'場次已有原價，請重新載入後開放。',
               stored_value_session_already_submitted:'此場次已送出結算。',
               stored_value_host_access_denied:'請以此場次的當班主持人帳號登入。'
             };
