@@ -32,6 +32,17 @@ module.exports = async function storedValueAdmin(req, res) {
     const db = selectStoredValueLedger(identityDb, Flags.testMode());
     const type = txt(query.type || "cards"), limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
     if (type === "notifications") return send(res, 200, { success: true, ...await Notifications.list(db, studioId) });
+    if (type === "settlement_batch_sessions") {
+      await Access.authorize(identityDb, studioId, session.data, "stored_value.issue");
+      const dates = [...new Set(txt(query.dates).split(",").filter(Boolean))];
+      if (!dates.length || dates.length > 200) M.fail("stored_value_session_import_limit");
+      const refs = dates.map(date => db.doc(DebitSessions.dayPath(studioId, date)));
+      const docs = await db.getAll(...refs);
+      const items = docs.map(doc => doc.data()).filter(day => day?.studioId === studioId)
+        .flatMap(day => day.sessions);
+      if (items.length > 200) M.fail("stored_value_session_import_limit");
+      return send(res, 200, { success: true, items: items.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) });
+    }
     if (type === "settlement_sessions") {
       await Access.authorize(identityDb, studioId, session.data, "stored_value.charge");
       const day = (await db.doc(DebitSessions.dayPath(studioId, txt(query.date))).get()).data();

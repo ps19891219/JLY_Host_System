@@ -20,14 +20,19 @@ function normalizeSession(studioId, row) {
     M.fail("stored_value_session_invalid");
   }
   M.money(row.originalPrice, { positive: true });
+  const headcount = row.headcount;
+  if (headcount != null) {
+    if (!Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100) M.fail("stored_value_session_headcount_invalid");
+    M.money(headcount * row.originalPrice, { positive: true });
+  }
   return {
     id: createHash("sha256").update(JSON.stringify([studioId, date, time, title.normalize("NFKC").toLowerCase()])).digest("hex"),
-    date, time, title, originalPrice: row.originalPrice,
+    date, time, title, originalPrice: row.originalPrice, ...(headcount == null ? {} : { headcount }),
     startsAt: new Date(date + "T" + time + ":00+08:00").toISOString()
   };
 }
 
-async function importSessions(db, studioId, rows, actor, now) {
+async function importSessions(db, studioId, rows, actor, now, hostPersonId = null) {
   if (!Array.isArray(rows) || !rows.length || rows.length > 200) M.fail("stored_value_session_import_limit");
   const days = new Map();
   for (const row of rows) {
@@ -46,21 +51,27 @@ async function importSessions(db, studioId, rows, actor, now) {
       }))))
     ]);
     for (const { session, settlement } of configured) {
+      if (session.headcount != null && settlement?.headcount != null && session.headcount !== settlement.headcount) {
+        M.fail("stored_value_session_headcount_configured");
+      }
       if (settlement?.configuredPrice != null && settlement.configuredPrice !== session.originalPrice) {
         M.fail("stored_value_session_price_changed");
       }
     }
+    const assignments = hostPersonId ? await prepareAssignments(tx, studioId, configured, hostPersonId, actor, now) : [];
+    if (assignments.length + days.size > 499) M.fail("stored_value_session_import_limit");
     let index = 0;
     for (const [key, imported] of days) {
       const day = existing[index++];
       if (day && day.studioId !== studioId) M.fail("stored_value_scope_invalid");
       const combined = new Map((day?.sessions || []).map(session => [session.id, session]));
-      for (const [id, session] of imported) combined.set(id, session);
+      for (const [id, session] of imported) combined.set(id, { ...combined.get(id), ...session });
       if (combined.size > 200) M.fail("stored_value_session_import_limit");
       tx.set(key, { studioId, date: imported.values().next().value.date,
         sessions: [...combined.values()].sort((a, b) => a.time.localeCompare(b.time)),
         updatedBy: actor.personId, updatedAt: now });
     }
+    for (const [path, value] of assignments) tx.set(path, value);
     return { imported: rows.length };
   });
 }
@@ -85,6 +96,60 @@ function hostDayPath(studioId, date, hostPersonId) {
   return "storedValuePrograms/" + M.auditKey("debit-host-day", studioId, key);
 }
 
+async function prepareAssignments(tx, studioId, configured, hostPersonId, actor, now) {
+  const hostDays = new Map(), writes = [];
+  for (const { session, settlement } of configured) {
+    if (settlement?.report?.status) M.fail("stored_value_session_already_submitted");
+    if (settlement && settlement.studioId !== studioId) M.fail("stored_value_scope_invalid");
+    const headcount = settlement?.headcount ?? session.headcount;
+    if (!Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100) {
+      M.fail("stored_value_session_headcount_invalid");
+    }
+    const path = hostDayPath(studioId, session.date, hostPersonId);
+    hostDays.set(path, { date: session.date, personId: hostPersonId });
+    if (settlement?.hostPersonId && settlement.hostPersonId !== hostPersonId) {
+      const oldPath = hostDayPath(studioId, session.date, settlement.hostPersonId);
+      hostDays.set(oldPath, { date: session.date, personId: settlement.hostPersonId });
+    }
+    writes.push([settlementPath(studioId, session.id), { ...settlement, studioId, sessionId: session.id,
+      date: session.date, headcount, hostPersonId, configuredPrice: session.originalPrice,
+      configuredBy: actor.personId, configuredAt: now }]);
+  }
+  const views = new Map(await Promise.all([...hostDays].map(async ([path, { date, personId }]) => {
+    const current = await tx.get(path);
+    return [path, { studioId, hostPersonId: personId, date, items: current?.items || [] }];
+  })));
+  for (const { session, settlement } of configured) {
+    if (settlement?.hostPersonId && settlement.hostPersonId !== hostPersonId) {
+      const old = views.get(hostDayPath(studioId, session.date, settlement.hostPersonId));
+      old.items = old.items.filter(item => item.id !== session.id);
+    }
+    const next = views.get(hostDayPath(studioId, session.date, hostPersonId));
+    next.items = [...next.items.filter(item => item.id !== session.id), session].sort((a, b) => a.time.localeCompare(b.time));
+  }
+  return [...writes, ...views];
+}
+
+async function assignSessions(db, studioId, { rows, hostPersonId, actor, now }) {
+  if (!hostPersonId || !Array.isArray(rows) || !rows.length || rows.length > 200 ||
+      new Set(rows.map(row => row?.sessionId)).size !== rows.length) M.fail("stored_value_session_import_limit");
+  return db.transact(async tx => {
+    const dayReads = new Map();
+    const configured = await Promise.all(rows.map(async ({ date, sessionId }) => {
+      const key = dayPath(studioId, date);
+      if (!dayReads.has(key)) dayReads.set(key, tx.get(key));
+      const [day, settlement] = await Promise.all([dayReads.get(key), tx.get(settlementPath(studioId, sessionId))]);
+      const session = day?.studioId === studioId && day.sessions.find(item => item.id === sessionId);
+      if (!session) M.fail("stored_value_session_missing");
+      return { session, settlement };
+    }));
+    const writes = await prepareAssignments(tx, studioId, configured, hostPersonId, actor, now);
+    if (writes.length > 499) M.fail("stored_value_session_import_limit");
+    for (const [path, value] of writes) tx.set(path, value);
+    return { assigned: rows.length };
+  });
+}
+
 async function configureSettlement(db, studioId, { date, sessionId, headcount, hostPersonId, actor, now }) {
   if (!Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100 || !hostPersonId) {
     M.fail("stored_value_session_configuration_invalid");
@@ -96,15 +161,9 @@ async function configureSettlement(db, studioId, { date, sessionId, headcount, h
     if (current?.requestIds?.length && current.configuredPrice != null && current.configuredPrice !== session.originalPrice) {
       M.fail("stored_value_session_price_changed");
     }
-    const hostPath = hostDayPath(studioId, date, hostPersonId);
-    const oldHostPath = current?.hostPersonId && current.hostPersonId !== hostPersonId
-      ? hostDayPath(studioId, date, current.hostPersonId) : null;
-    const [hostDay, oldHostDay] = await Promise.all([tx.get(hostPath), oldHostPath ? tx.get(oldHostPath) : null]);
-    const items = [...(hostDay?.items || []).filter(item => item.id !== sessionId), session];
-    tx.set(hostPath, { studioId, hostPersonId, date, items });
-    if (oldHostDay) tx.set(oldHostPath, { ...oldHostDay, items: oldHostDay.items.filter(item => item.id !== sessionId) });
-    tx.set(path, { ...current, studioId, sessionId, date, headcount, hostPersonId,
-      configuredPrice: session.originalPrice, configuredBy: actor.personId, configuredAt: now });
+    const writes = await prepareAssignments(tx, studioId, [{ session, settlement: { ...current, studioId, headcount } }],
+      hostPersonId, actor, now);
+    for (const [target, data] of writes) tx.set(target, data);
     return { sessionId };
   });
 }
@@ -195,4 +254,4 @@ async function returnSettlement(db, studioId, { date, sessionId, actor, now }) {
   });
 }
 
-Object.assign(module.exports, { hostDayPath, settlementPath, configureSettlement, settlementView, submitSettlement, confirmSettlement, returnSettlement });
+Object.assign(module.exports, { assignSessions, hostDayPath, settlementPath, configureSettlement, settlementView, submitSettlement, confirmSettlement, returnSettlement });

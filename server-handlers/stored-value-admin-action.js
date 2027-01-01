@@ -26,6 +26,7 @@ const permission = {
   reject_topup_request: "stored_value.adjust",
   reset_test_ledger: "stored_value.adjust",
   configure_settlement: "stored_value.issue", confirm_settlement: "stored_value.charge", return_settlement: "stored_value.charge",
+  assign_debit_sessions: "stored_value.issue",
   import_debit_sessions: "stored_value.issue",
   configure_program: "stored_value.issue", issue: "stored_value.issue", credit: "stored_value.adjust",
   debit: "stored_value.charge", reverse: "stored_value.adjust", refund_topup: "stored_value.adjust",
@@ -63,7 +64,12 @@ module.exports = async function storedValueAdminAction(req, res) {
     }
     if (action === "confirm_settlement") result = await DebitSessions.confirmSettlement(adapter, studioId, { ...body, actor, now });
     if (action === "return_settlement") result = await DebitSessions.returnSettlement(adapter, studioId, { ...body, actor, now });
-    if (action === "import_debit_sessions") result = await DebitSessions.importSessions(adapter, studioId, body.rows, actor, now);
+    if (action === "import_debit_sessions" || action === "assign_debit_sessions") {
+      const host = txt(body.hostPersonId) ? await resolveCanonicalPerson(db, body.hostPersonId) : null;
+      result = action === "import_debit_sessions"
+        ? await DebitSessions.importSessions(adapter, studioId, body.rows, actor, now, host?.id)
+        : await DebitSessions.assignSessions(adapter, studioId, { rows: body.rows, hostPersonId: host?.id, actor, now });
+    }
     if (action === "configure_program") result = await Commands.configureProgram(adapter, { ...body, studioId, actor, now });
     if (action === "issue") {
       if (body.createPerson === true && !txt(body.personId)) {

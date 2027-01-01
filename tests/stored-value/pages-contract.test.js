@@ -111,7 +111,7 @@ test("bulk debit sessions keep same-day showtimes separate and reject duplicate 
     get: async key => saved.get(key), set: (key, value) => saved.set(key, value)
   }) };
   const studio = "kaiwei-private", date = "2027-01-01";
-  const morning = { date, time:"09:00", title:"溫床", originalPrice:1000 };
+  const morning = { date, time:"09:00", title:"溫床", originalPrice:1000, headcount:6 };
   const evening = { ...morning, time:"19:00", originalPrice:1200 };
   const actor = { personId:"test-staff" }, now = "2027-01-01T00:00:00.000Z";
   await importSessions(db, studio, [evening, morning], actor, now);
@@ -122,6 +122,8 @@ test("bulk debit sessions keep same-day showtimes separate and reject duplicate 
   await assert.rejects(importSessions(db, studio, [morning, morning], actor, now), /stored_value_session_duplicate/);
   await importSessions(db, studio, [{ ...evening, originalPrice:1300 }], actor, now);
   assert.equal(saved.get(dayPath(studio, date)).sessions[1].originalPrice, 1300);
+  assert.equal(saved.get(dayPath(studio, date)).sessions[1].headcount, 6);
+  await assert.rejects(importSessions(db, studio, [{ ...morning, headcount:0 }], actor, now), /stored_value_session_headcount_invalid/);
   assert.throws(() => dayPath(studio, "2027-02-30"), /stored_value_session_date_invalid/);
 });
 test("assigned host can submit calculated settlement but staff confirmation requires approved card debits", async () => {
@@ -166,4 +168,32 @@ test("host settlement has a separate staff entry and is absent from the member c
   assert.match(host, /returnPath:'\/pages\/studio-stored-value-host\.html\?studio='/);
   assert.match(host, /submit_host_settlement/);
   assert.match(read("pages/studio-stored-value.html"), /copyHostSettlementLink/);
+});
+test("calendar bulk creation applies multiple times but sends only checked sessions", () => {
+  const page = read("pages/studio-stored-value.html");
+  assert.match(page, /dates\.flatMap\(date => times\.map/);
+  assert.match(page, /const selectedImportSessions = new Set\(\)/);
+  assert.match(page, /importPreview\.filter\(row => selectedImportSessions\.has\(sessionKey\(row\)\)\)/);
+  assert.match(page, /action:"import_debit_sessions", rows/);
+});
+test("hosts can be left unassigned on import and later assigned only to selected sessions", async () => {
+  const S = require("../../services/stored-value/debit-sessions");
+  const docs = new Map();
+  const db = { transact: callback => callback({
+    get: async key => docs.get(key), set: (key, value) => docs.set(key, value)
+  }) };
+  const studio = "kaiwei-private", date = "2027-01-01", now = "2027-01-01T00:00:00.000Z";
+  const actor = { personId: "owner" };
+  const morning = { date, time:"09:00", title:"溫床", originalPrice:1200, headcount:6 };
+  await S.importSessions(db, studio, [morning, { ...morning, time:"19:00" }], actor, now);
+  const [first, second] = docs.get(S.dayPath(studio, date)).sessions;
+  assert.equal(docs.has(S.settlementPath(studio, first.id)), false);
+  await S.assignSessions(db, studio, { rows:[{date, sessionId:first.id}], hostPersonId:"host-a", actor, now });
+  assert.equal(docs.get(S.settlementPath(studio, first.id)).headcount, 6);
+  assert.equal(docs.has(S.settlementPath(studio, second.id)), false);
+  await S.assignSessions(db, studio, { rows:[{date, sessionId:first.id}], hostPersonId:"host-b", actor, now });
+  assert.deepEqual(docs.get(S.hostDayPath(studio, date, "host-a")).items, []);
+  assert.deepEqual(docs.get(S.hostDayPath(studio, date, "host-b")).items.map(item => item.id), [first.id]);
+  await S.importSessions(db, studio, [{ ...morning, time:"15:00" }], actor, now, "host-b");
+  assert.deepEqual(docs.get(S.hostDayPath(studio, date, "host-b")).items.map(item => item.time), ["09:00", "15:00"]);
 });
