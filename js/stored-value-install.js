@@ -14,6 +14,11 @@
   link.rel = "manifest";
   link.href = manifest;
   document.head.append(link);
+  const touchIcon = document.createElement("link");
+  touchIcon.rel = "apple-touch-icon";
+  touchIcon.sizes = "180x180";
+  touchIcon.href = "/assets/kaiwei-member-card-icon-180.png";
+  document.head.append(touchIcon);
   if (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true) return;
 
   panel.hidden = false;
