@@ -60,6 +60,7 @@
     #result:empty{display:none}
     .search-line button{width:auto;background:#151515;white-space:nowrap}
   </style>
+  <link rel="stylesheet" href="../css/pages/work-schedule-date-picker.css">
 </head>
 <body><main class="wrap">
   <header class="brand"><h1 id="studioName">工作室</h1><p>會員管理</p></header>
@@ -110,6 +111,7 @@
   </div><button type="button" class="gray" id="findAnotherMember">搜尋／更換會員</button></section>
   <section id="historyPanel" class="panel"></section>
   <section id="settlementPanel" class="panel">
+    <button type="button" class="gray" id="openDebitBatch">批次新增扣抵場次</button>
     <button type="button" class="gray" id="copyHostSettlementLink">複製主持人結算連結</button>
     <label>場次日期<input type="date" id="settlementDate"></label>
     <button type="button" class="gray" id="loadSettlementSessions">載入場次</button>
@@ -127,13 +129,23 @@
     <button type="button" id="confirmSettlement" hidden>確認實收並結算</button>
   </section>
   <section id="settingsPanel" class="panel">
-  <details class="panel"><summary>批次匯入扣抵場次</summary>
+  <details class="panel" id="debitSessionImportPanel"><summary>批次新增扣抵場次</summary>
+    <p>在行事曆選一天或多天。同一組劇本、時間和原價可套用到所有選取的日期。</p>
+    <div><textarea id="debitBatchDates" aria-label="選擇批次場次日期"></textarea></div>
+    <div class="grid">
+      <label>開場時間<input id="debitBatchTime" type="time"></label>
+      <label>劇本名稱<input id="debitBatchTitle" maxlength="160"></label>
+      <label>每人原價<input id="debitBatchPrice" type="number" min="1" step="1" inputmode="numeric"></label>
+    </div>
+    <button type="button" class="gray" id="addDebitBatch">加入待建立場次</button>
+    <details class="panel"><summary>從試算表貼上</summary>
     <label>從試算表貼上四欄：日期、時間、劇本名稱、每人原價
       <textarea id="debitSessionImport" rows="5" placeholder="2027/01/01    19:00    溫床    1000"></textarea>
     </label>
-    <button type="button" class="gray" id="previewDebitSessions">預覽場次</button>
+    <button type="button" class="gray" id="previewDebitSessions">加入待建立場次</button>
+    </details>
     <div id="debitSessionPreview" role="status"></div>
-    <button type="button" id="importDebitSessions" hidden>確認匯入</button>
+    <button type="button" id="importDebitSessions" hidden>確認建立全部場次</button>
   </details>
   <button type="button" class="gray" id="copyMemberLink">複製玩家會員卡連結</button>
   <a id="staffPermissionsLink" class="gray">前往工作室員工與權限管理</a>
@@ -179,6 +191,7 @@
 <script src="../js/stored-value-install.js" defer></script>
 <script src="../js/line.js"></script>
 <script src="../js/stored-value-notifications.js"></script>
+<script src="../js/modules/work-schedule/work-schedule-date-picker.js?v=3"></script>
 <script>
 (function(){
   const byId=id=>document.getElementById(id),out=byId("result"),params=new URLSearchParams(location.search),studioId=(params.get("studio")||"").trim().toLowerCase();
@@ -831,57 +844,96 @@
       finally { control.disabled = false; }
     };
   }
-  let importPreview = null;
+  byId("openDebitBatch").onclick = () => {
+    openPanel(byId("settingsPanel"), "設定");
+    const panel = byId("debitSessionImportPanel");
+    panel.open = true;
+    panel.scrollIntoView({block:"nearest"});
+  };
+  let importPreview = [];
+  const dateInput = byId("debitBatchDates");
+  window.JLYWorkScheduleDatePicker.mount(dateInput);
   const importField = byId("debitSessionImport"), importStatus = byId("debitSessionPreview");
   const importButton = byId("importDebitSessions");
-  importField.oninput = () => {
-    importPreview = null;
-    importButton.hidden = true;
-    importStatus.textContent = "";
+  const sessionKey = ({date, time, title}) => JSON.stringify([date, time, title.normalize("NFKC").toLowerCase()]);
+  function renderImportPreview() {
+    importButton.hidden = !importPreview.length;
+    importStatus.replaceChildren();
+    if (!importPreview.length) return;
+    const list = document.createElement("ol");
+    for (const row of importPreview) {
+      const item = document.createElement("li");
+      item.textContent = `${row.date} ${row.time}｜${row.title}｜每人 NT$ ${row.originalPrice.toLocaleString("zh-TW")}`;
+      item.append(button("移除", () => {
+        if (importButton.disabled) return;
+        importPreview = importPreview.filter(candidate => candidate !== row);
+        renderImportPreview();
+      }, "gray"));
+      list.append(item);
+    }
+    importStatus.append(document.createTextNode(`共 ${importPreview.length} 筆。相同日期、時間和劇本會合併。已設定結算的場次若價格不同，系統會阻止變更。`), list);
+  }
+  function addImportRows(rows) {
+    if (importButton.disabled) return;
+    const combined = new Map(importPreview.map(row => [sessionKey(row), row]));
+    for (const row of rows) combined.set(sessionKey(row), row);
+    if (combined.size > 200) {
+      out.textContent = "每次最多建立 200 筆，請先移除部分場次。";
+      return;
+    }
+    importPreview = [...combined.values()];
+    renderImportPreview();
+    out.textContent = "";
+  }
+  byId("addDebitBatch").onclick = () => {
+    const dates = dateInput.value.split(/\s+/).filter(Boolean);
+    const time = byId("debitBatchTime").value, title = byId("debitBatchTitle").value.trim();
+    const originalPrice = Number(byId("debitBatchPrice").value);
+    if (!dates.length || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !title || title.length > 160 ||
+        !Number.isSafeInteger(originalPrice) || originalPrice <= 0) {
+      out.textContent = "請選擇日期、開始時間，並填寫劇本名稱及每人原價。";
+      return;
+    }
+    addImportRows(dates.map(date => ({date, time, title, originalPrice})));
   };
   byId("previewDebitSessions").onclick = () => {
-    importField.oninput();
+    if (importButton.disabled) return;
     const lines = importField.value.trim().split(/\r?\n/).filter(line => line.trim());
     if (!lines.length || !lines[0].trim() || lines.length > 200) {
-      importStatus.textContent = "每次可匯入 1 至 200 筆場次。";
+      out.textContent = "每次可匯入 1 至 200 筆場次。";
       return;
     }
     const rows = [], seen = new Set();
-    const list = document.createElement("ol");
     for (const [index, line] of lines.entries()) {
       const columns = line.split(line.includes("\t") ? "\t" : ",").map(value => value.trim());
       const [rawDate, rawTime, title, price] = columns;
       const date = (rawDate || "").replaceAll("/", "-");
       const time = (rawTime || "").replace(/^(\d{2})(\d{2})$/, "$1:$2");
       const originalPrice = Number(price);
-      const key = JSON.stringify([date, time, (title || "").normalize("NFKC").toLowerCase()]);
+      const key = sessionKey({date, time, title: title || ""});
       if (columns.length !== 4 || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
           new Date(date + "T00:00:00Z").toJSON()?.slice(0, 10) !== date ||
           !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) || !title || title.length > 160 ||
           !/^\d+$/.test(price || "") || !Number.isSafeInteger(originalPrice) || originalPrice <= 0 || seen.has(key)) {
-        importStatus.textContent = `第 ${index + 1} 列格式不正確或場次重複，請修正後再預覽。`;
+        out.textContent = `第 ${index + 1} 列格式不正確或場次重複，請修正後再加入。`;
         return;
       }
       seen.add(key);
       rows.push({date, time, title, originalPrice});
-      const item = document.createElement("li");
-      item.textContent = `${date} ${time}｜${title}｜每人 NT$ ${originalPrice.toLocaleString("zh-TW")}`;
-      list.append(item);
     }
-    importPreview = rows;
-    importStatus.replaceChildren(document.createTextNode(`共 ${rows.length} 筆。同日期、時間及劇本的既有場次會更新價格。`), list);
-    importButton.hidden = false;
+    addImportRows(rows);
   };
   importButton.onclick = async () => {
-    if (!importPreview || importButton.disabled) return;
+    if (!importPreview.length || importButton.disabled) return;
     importButton.disabled = importField.disabled = true;
     try {
       const data = await send({ action:"import_debit_sessions", rows:importPreview });
       importField.value = "";
-      importField.oninput();
+      importPreview = [];
+      renderImportPreview();
       importStatus.textContent = `已匯入 ${data.result.imported} 筆扣抵場次。`;
     } catch {
-      importStatus.textContent = "無法匯入場次，請確認權限及內容後重試。";
+      out.textContent = "無法新增場次，請確認權限及內容後重試。";
     } finally {
       importButton.disabled = importField.disabled = false;
     }
