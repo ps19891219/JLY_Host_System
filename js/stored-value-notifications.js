@@ -9,7 +9,7 @@
     refund_completed: "退款已退回會員卡", request_rejected: "申請未通過"
   };
 
-  window.createStoredValueInbox = function ({ load, markRead, open }) {
+  window.createStoredValueInbox = function ({ load, markRead, open, onRefresh }) {
     const panel = document.getElementById("storedValueInbox");
     const count = document.getElementById("storedValueUnread");
     const list = document.getElementById("storedValueNotificationList");
@@ -49,6 +49,7 @@
           list.append(button);
         }
         if (!data.items.length) list.textContent = "目前沒有通知。";
+        onRefresh?.(data, labels);
       } catch {
         list.textContent = "暫時無法讀取通知。";
       }

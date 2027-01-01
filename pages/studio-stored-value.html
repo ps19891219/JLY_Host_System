@@ -400,6 +400,7 @@
     byId("reverseCardId").value = cardId;
     byId("transactionId").value = transactionId;
     byId("reverseAmount").value = "";
+    byId("reverseReason").value = "";
     refundQuote = { ...quote, cardId, transactionId };
     updateRefundPreview();
     byId("reverseAmount").scrollIntoView({ block: "nearest" });
@@ -775,9 +776,17 @@
       const data = await send({ ...body, operationId: pendingRefund.operationId });
       pendingRefund = null;
       refundQuote = null;
-      byId("transactionId").value = "";
-      byId("refundPreview").textContent = "選擇其他扣款可查看最新可退款金額。";
-      out.textContent = `退款完成，餘額 NT$ ${Number(data.result.balance).toLocaleString("zh-TW")}。`;
+      const balance = Number(data.result.balance);
+      if (selectedCard?.cardId === body.cardId) {
+        cardBalances.set(body.cardId, balance);
+        selectCard({ ...selectedCard, balance });
+      }
+      for (const id of ["transactionId", "reverseAmount", "reverseReason"]) byId(id).value = "";
+      byId("refundSelection").textContent = "";
+      updateRefundPreview();
+      out.textContent = `退款已退回會員卡｜目前餘額 NT$ ${balance.toLocaleString("zh-TW")}`;
+      out.classList.add("success");
+      out.scrollIntoView({ block: "nearest" });
     } catch (error) {
       out.textContent = error.message === "stored_value_refund_exceeds_remaining" ? "退款金額超過這筆消費尚可退款的金額。" : "退款未確認：" + error.message;
     } finally {

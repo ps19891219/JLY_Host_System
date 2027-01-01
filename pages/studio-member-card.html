@@ -11,6 +11,8 @@
 </head>
 <body>
 <main class="wrap">
+  <button type="button" id="memberNotificationBanner" hidden
+    style="background:#eaf7ee;color:#15532d;border:1px solid #acd8b9;font-weight:700"></button>
   <header>
     <small id="programName">工作室｜儲值會員卡</small>
   </header>
@@ -176,7 +178,18 @@
       control.disabled = false;
     }
   }
+  const notificationBanner = byId('memberNotificationBanner');
+  notificationBanner.onclick = () => {
+    const panel = byId('storedValueInbox');
+    panel.open = true;
+    panel.scrollIntoView({ block: 'nearest' });
+  };
   const refreshInbox = window.createStoredValueInbox({
+    onRefresh: (data, labels) => {
+      const latest = data.items.find(item => !item.readAt);
+      notificationBanner.hidden = !latest;
+      notificationBanner.textContent = latest ? `通知｜${labels[latest.type] || '會員卡有新消息'} · 查看通知` : '';
+    },
     load: () => api('GET', null, 'type=notifications'),
     markRead: id => api('POST', {action:'read_notification', id}),
     open: async item => {
@@ -190,6 +203,9 @@
     }
   });
   async function load(){try{const data=await api('GET');renderProgram(data.program);renderPayment(data.program);show(byId('progressPanel'));refreshInbox();show(byId('loginButton'),false);if(data.state==='unbound'||data.state==='pending'){show(byId('memberOptions'),data.state==='unbound');show(claimPanel,false);show(applicationPanel,false);show(cardPanel,false);show(historyPanel,false);state.textContent=data.state==='pending'?'認領申請等待店家確認。':'請輸入店家提供的會員編號。';balance.textContent='尚未綁定';return}const card=data.card||{};show(byId('memberOptions'),false);show(claimPanel,false);show(applicationPanel,false);show(cardPanel,true);show(historyPanel,true);byId('memberName').textContent=card.holderName||'會員卡';balance.textContent='NT$ '+Number(card.balance||0).toLocaleString('zh-TW');byId('number').textContent=card.memberNumber||'';byId('activation').textContent=card.activationScheduledAt?new Date(card.activationScheduledAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'尚未設定';byId('payment').textContent=card.paymentStatus==='payment_confirmed'?'已確認收款':'尚未確認收款';state.textContent=card.effective?'會員卡已開通':'會員卡尚未生效';show(byId('openTopup'),card.paymentStatus==='payment_confirmed'&&!card.closedAt);byId('sendTopup').onclick=()=>submitTopup(card);byId('debitButton').disabled=!card.effective;byId('debitButton').onclick=()=>requestDebit(card,data.program);renderTransactions(Array.isArray(card.recentTransactions)?card.recentTransactions:[])}catch(error){if(error.status===401){state.textContent='請先使用 LINE 登入。';show(byId('loginButton'),true);return}state.textContent=error.message==='stored_value_disabled'?'會員卡功能目前尚未啟用。':'目前無法載入會員卡：'+error.message}}
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !byId('storedValueInbox').hidden) refreshInbox();
+  });
   byId('loginButton').onclick=()=>window.JLYLineLogin.start({returnPath:'/pages/studio-member-card.html?studio='+encodeURIComponent(studioId),returnUrl:location.href,purpose:'stored_value_member_card'});
   byId('claimButton').onclick=async()=>{const claimedName=byId('claimedName').value.trim();if(!claimedName){state.textContent='請輸入會員姓名。';return}try{await api('POST',{action:'claim',claimedName,memberNumber:byId('memberNumber').value,operationId:op('claim')});state.textContent='認領申請已送出，等待店家確認。';show(claimPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};
   byId('rebindButton').onclick=async()=>{try{await api('POST',{action:'rebind',memberNumber:byId('memberNumber').value,operationId:op('rebind')});state.textContent='換綁申請已送出；舊 LINE 綁定在店家核准前仍有效。';show(claimPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};
