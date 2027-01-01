@@ -86,7 +86,7 @@ test("member and staff API handlers complete a claim, debit approval and reversa
   const owner = { profileId, lineUserId: "U-emulator-owner" };
   const grants = [{ personId: profileId, lineUserId: owner.lineUserId, studioId: STUDIO_ID,
     permissions: ["stored_value.view", "stored_value.issue", "stored_value.charge", "stored_value.adjust"] }];
-  const settings = { LINE_CHANNEL_SECRET: secret, STORED_VALUE_ENABLED: "true", STORED_VALUE_MUTATIONS_ENABLED: "true", STORED_VALUE_TEST_MODE: "false", STORED_VALUE_ALLOWED_STUDIOS: STUDIO_ID, STORED_VALUE_STAFF_GRANTS: JSON.stringify(grants) };
+  const settings = { LINE_CHANNEL_SECRET: secret, STORED_VALUE_ENABLED: "true", STORED_VALUE_MUTATIONS_ENABLED: "true", STORED_VALUE_TEST_MODE: "false", STORED_VALUE_ADVANCED_ENABLED: "true", STORED_VALUE_ALLOWED_STUDIOS: STUDIO_ID, STORED_VALUE_STAFF_GRANTS: JSON.stringify(grants) };
   for (const [key, value] of Object.entries(settings)) {
     const previous = process.env[key];
     process.env[key] = value;
@@ -130,7 +130,10 @@ test("member and staff API handlers complete a claim, debit approval and reversa
   assert.equal(pending.card, undefined);
   await action("approve_claim", { requestId: claim.id });
   assert.equal((await call(member, customer)).card.balance, 10000);
-  const request = await call(member, customer, { action: "request_debit", cardId, operationId: `api-request-${process.pid}`, note: "測試消費", originalPrice: 1000, sessionStartsAt: "2027-01-01T11:00:00.000Z" });
+  const manualLegacy = { studioId:STUDIO_ID, cardId, operationId:`api-request-${process.pid}`,
+    note:"測試消費", originalPrice:1000, sessionStartsAt:"2027-01-01T11:00:00.000Z" };
+  await call(member, customer, {action:"request_debit", ...manualLegacy}, 403);
+  const request = await Requests.createDebitRequest(adapter, {...manualLegacy, lineUserId:customer.lineUserId, now:new Date().toISOString()});
   assert.equal((await call(member, customer)).card.balance, 10000);
   const debit = await action("approve_debit_request", { requestId: request.id, amount: 900, originalPrice: 1000, workId: "api-test-work", discountPolicyId: DISCOUNT_POLICY });
   assert.equal((await call(member, customer)).card.balance, 9100);
@@ -147,25 +150,88 @@ test("member and staff API handlers complete a claim, debit approval and reversa
   }
   const daily = await call(staffRead, owner, null, 200, { type:"daily", date: Commands.taipeiAccountingDate(transactions[0].createdAt) });
   assert.ok(daily.daily.purchaseRefunds >= 900);
-  const eventDate = "2027-01-02";
+  const eventDate = M.taipeiDate(new Date().toISOString());
   await action("import_debit_sessions", { rows: [{date:eventDate, time:"19:00", title:"晚場", originalPrice:1200, headcount:6}] });
-  const { items } = await call(member, customer, null, 200, { type:"debit_sessions", date:eventDate });
-  const [show] = items;
-  assert.equal(show.startsAt, "2027-01-02T11:00:00.000Z");
+  const { dayPath } = require("../../services/stored-value/debit-sessions");
+  const [show] = (await db.doc(dayPath(STUDIO_ID, eventDate)).get()).data().sessions;
+  assert.equal(show.startsAt, eventDate + "T11:00:00.000Z");
+  assert.deepEqual((await call(member, customer, null, 200, { type:"debit_sessions", date:eventDate })).items, []);
+  await call(member, customer, {action:"request_debit", cardId, sessionDate:eventDate, sessionId:show.id,
+    expectedPrice:1200, operationId:`api-closed-request-${process.pid}`}, 400);
+  await db.doc(`players/${profileId}`).set({displayName:"主持人"});
+  await action("configure_settlement", {date:eventDate, sessionId:show.id, hostPersonId:profileId, headcount:6});
+  await call(member, owner, {action:"set_host_intake", date:eventDate, sessionId:show.id, open:true});
+  assert.ok((await call(member, customer, null, 200, { type:"debit_sessions", date:eventDate })).items.some(row => row.id === show.id));
   const listed = await call(member, customer, { action:"request_debit", cardId, sessionDate:eventDate,
     sessionId:show.id, expectedPrice:1200, operationId:`api-listed-request-${process.pid}` });
-  const pendingDebit = (await call(staffRead, owner, null, 200, { type:"pending" })).items.find(row => row.id === listed.id);
-  assert.equal(pendingDebit.detail.sessionStartsAt, show.startsAt);
-  assert.equal(pendingDebit.detail.quotedAmount, 1080);
-  const listedDebit = await action("approve_debit_request", { requestId:listed.id, operationId:`api-listed-approve-${process.pid}`,
-    amount:1, originalPrice:1, discountPolicyId:DISCOUNT_POLICY });
-  assert.equal(listedDebit.balance, 8920);
+  await call(member, owner, {action:"set_host_intake", date:eventDate, sessionId:show.id, open:false});
+  assert.deepEqual((await call(member, customer, null, 200, { type:"debit_sessions", date:eventDate })).items, []);
+  await call(member, owner, {action:"submit_host_settlement", date:eventDate, sessionId:show.id,
+    cashReceived:6000, transferReceived:0, cashCount:5, transferCount:0}, 400);
+  await call(member, customer, {action:"check_host_payment", date:eventDate, sessionId:show.id, requestId:listed.id, checked:true}, 403);
+  await call(member, owner, {action:"check_host_payment", date:eventDate, sessionId:show.id, requestId:listed.id, checked:true});
+  const report = {action:"submit_host_settlement", date:eventDate, sessionId:show.id,
+    cashReceived:6000, transferReceived:0, cashCount:5, transferCount:0};
+  await call(member, owner, report);
+  await action("return_settlement", {date:eventDate, sessionId:show.id});
+  await call(member, owner, report);
+  assert.equal((await call(member, customer)).card.availableBalance, 8920);
+  assert.equal((await call(member, customer)).card.balance, 10000);
+  const settlement = {date:eventDate, sessionId:show.id};
+  assert.equal((await action("confirm_settlement", settlement)).status, "settled");
+  assert.equal((await action("confirm_settlement", settlement)).idempotent, true);
+  assert.equal((await call(member, customer)).card.balance, 8920);
   const adminRows = await call(staffRead, owner, null, 200, { type:"transactions", cardId });
-  const saved = adminRows.items.find(row => row.operationId === listedDebit.transactionId);
+  const saved = adminRows.items.find(row => row.operationId === "session-debit-" + listed.id);
   assert.equal(saved.sessionId, show.id);
   assert.equal(saved.sessionStartsAt, show.startsAt);
   assert.equal(saved.amount, 1080);
+  const reconciled = await call(staffRead, owner, null, 200, {type:"daily", date:eventDate});
+  assert.equal(reconciled.daily.sessionCashReceived, 6000);
 
+  await Commands.executeStoredValueDebit(adapter, {studioId:STUDIO_ID, cardId, actor,
+    now:new Date().toISOString(), amount:8420, originalPrice:8420, discountPolicyId:DISCOUNT_POLICY,
+    operationId:`api-setup-low-balance-${process.pid}`});
+  await action("configure_manual_debit", {enabled:true, password:"fixture-only-password"});
+  const scenarios = [
+    {time:"14:00", mode:"topup", received:1000, topup:1000, card:1350, balance:150},
+    {time:"15:00", mode:"split", received:1200, card:150, balance:0, manual:true, transfer:true},
+    {time:"16:00", mode:"direct", received:1350, card:0, balance:0}
+  ];
+  for (const example of scenarios) {
+    await action("import_debit_sessions", {rows:[{date:eventDate, time:example.time, title:"混合付款", originalPrice:1500, headcount:1}]});
+    const [slot] = (await db.doc(dayPath(STUDIO_ID, eventDate)).get()).data().sessions.filter(row => row.time === example.time);
+    const selected = {date:eventDate, sessionId:slot.id};
+    await action("configure_settlement", {...selected, hostPersonId:profileId, headcount:1});
+    if (!example.manual) await call(member, owner, {action:"set_host_intake", ...selected, open:true});
+    const fields = example.manual ? {note:slot.title, sessionStartsAt:slot.startsAt, originalPrice:1500, employeePassword:"fixture-only-password"}
+      : {sessionDate:eventDate, sessionId:slot.id, expectedPrice:1500};
+    const requestBody = {action:"request_debit", cardId, ...fields, paymentMode:example.mode,
+      paymentMethod:example.transfer ? "transfer" : "cash",
+      topupAmount:example.topup ?? 0, operationId:`api-payment-${example.mode}-${process.pid}`};
+    if (example.transfer) {
+      const blocked = await call(member, customer, requestBody, 400);
+      assert.equal(blocked.error, "stored_value_payment_method_unavailable");
+      await action("configure_program", {...programSettings, paymentInformation, operationId:`api-enable-transfer-${process.pid}`});
+    }
+    const request = await call(member, customer, requestBody);
+    const host = await call(member, owner, null, 200, {type:"host_settlement", ...selected});
+    assert.equal(host.view.cardCount, 1);
+    assert.equal(host.view.cards[0].payment.card, example.card);
+    if (example.manual) assert.equal(host.view.cards[0].entryMethod, "manual");
+    await call(member, owner, {action:"check_host_payment", ...selected, requestId:request.id, checked:true});
+    if (!example.manual) await call(member, owner, {action:"set_host_intake", ...selected, open:false});
+    await call(member, owner, {action:"submit_host_settlement", ...selected,
+      cashReceived:example.transfer ? 0 : example.received, transferReceived:example.transfer ? example.received : 0, cashCount:0, transferCount:0});
+    await action("confirm_settlement", selected);
+    assert.equal((await call(member, customer)).card.balance, example.balance);
+    assert.equal((await action("confirm_settlement", selected)).idempotent, true);
+  }
+  const mixedDaily = (await call(staffRead, owner, null, 200, {type:"daily", date:eventDate})).daily;
+  assert.equal(mixedDaily.topupReceipts, reconciled.daily.topupReceipts + 1000);
+  assert.equal(mixedDaily.sessionCashReceived, 7350);
+  assert.equal(mixedDaily.sessionTransferReceived, 1200);
+  assert.equal(mixedDaily.memberOnSiteReceipts, 2550);
 });
 
 test.before(async () => {

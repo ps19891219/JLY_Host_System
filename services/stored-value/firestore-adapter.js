@@ -3,16 +3,18 @@
 function createFirestoreAdapter(db) {
   if (!db || typeof db.runTransaction !== "function") throw new Error("stored_value_firestore_required");
   return {
-    transact(handler) {
+    transact(handler, { staged = false } = {}) {
       return db.runTransaction(async native => {
         let wrote = false;
+        const writes = new Map();
         const ref = documentPath => {
           const parts = String(documentPath).split("/");
           if (parts.length % 2 !== 0 || parts.some(part => !part)) throw new Error("stored_value_document_path_invalid");
           return db.doc(documentPath);
         };
-        return handler({
+        const result = await handler({
           async get(documentPath) {
+            if (staged && writes.has(documentPath)) return writes.get(documentPath).data;
             if (wrote) throw new Error("stored_value_transaction_read_after_write");
             const snap = await native.get(ref(documentPath));
             return snap.exists ? { id: snap.id, ...snap.data() } : null;
@@ -25,9 +27,23 @@ function createFirestoreAdapter(db) {
             const snapshot = await native.get(db.collection("players").where(field, "==", value).limit(5));
             return snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
           },
-          create(documentPath, data) { wrote = true; native.create(ref(documentPath), data); },
-          set(documentPath, data) { wrote = true; native.set(ref(documentPath), data); }
+          create(documentPath, data) {
+            if (staged) {
+              if (writes.has(documentPath)) throw new Error("stored_value_transaction_duplicate_create");
+              writes.set(documentPath, { data, create: true });
+            } else { wrote = true; native.create(ref(documentPath), data); }
+          },
+          set(documentPath, data) {
+            if (staged) writes.set(documentPath, { data, create: writes.get(documentPath)?.create === true });
+            else { wrote = true; native.set(ref(documentPath), data); }
+          }
         });
+        if (writes.size > 499) throw new Error("stored_value_settlement_write_limit");
+        for (const [path, { data, create }] of writes) {
+          if (create) native.create(ref(path), data);
+          else native.set(ref(path), data);
+        }
+        return result;
       });
     }
   };

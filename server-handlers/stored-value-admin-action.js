@@ -25,6 +25,7 @@ const permission = {
   approve_topup_request: "stored_value.adjust",
   reject_topup_request: "stored_value.adjust",
   reset_test_ledger: "stored_value.adjust",
+  configure_manual_debit: "stored_value.issue",
   configure_settlement: "stored_value.issue", confirm_settlement: "stored_value.charge", return_settlement: "stored_value.charge",
   assign_debit_sessions: "stored_value.issue",
   update_debit_sessions: "stored_value.issue",
@@ -61,6 +62,8 @@ module.exports = async function storedValueAdminAction(req, res) {
     }
     if (["configure_settlement", "confirm_settlement", "return_settlement"].includes(action)) Flags.requireAdvanced();
     let result;
+    if (action === "configure_manual_debit") result = await require("../services/stored-value/manual-debit").configure(
+      adapter, { studioId, enabled: body.enabled, password: body.password, actor, now });
     if (action === "configure_settlement") {
       const host = await resolveCanonicalPerson(db, body.hostPersonId);
       result = await DebitSessions.configureSettlement(adapter, studioId, { ...body, hostPersonId: host.id, actor, now });

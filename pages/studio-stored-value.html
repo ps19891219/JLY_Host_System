@@ -134,6 +134,11 @@
     <button type="button" id="confirmSettlement" hidden>確認實收並結算</button>
   </section>
   <section id="settingsPanel" class="panel">
+  <details class="panel"><summary>員工手動扣抵</summary>
+    <label>新員工密碼<input id="manualDebitPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
+    <button id="enableManualDebit" type="button">開啟或更新密碼</button>
+    <button id="disableManualDebit" type="button" class="gray">關閉手動扣抵</button>
+  </details>
   <details class="panel" id="debitSessionImportPanel"><summary>扣抵場次｜批次新增與指派</summary>
     <p>在行事曆選一天或多天。同一組劇本、人數和原價可套用到所有選取的日期與時段。</p>
     <div><textarea id="debitBatchDates" aria-label="選擇批次場次日期"></textarea></div>
@@ -273,6 +278,9 @@
   async function request(url,options){const response=await fetch(url,{cache:"no-store",...options}),data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"stored_value_admin_failed");return data}
   const refreshAfterAction = {
     configure_program: ["program"],
+    configure_manual_debit: ["program"],
+    confirm_settlement: ["program","daily","pending"],
+    return_settlement: ["program"],
     issue: ["program", "cards", "daily"],
     credit: ["program", "cards", "daily"],
     debit: ["program", "cards", "daily"],
@@ -316,6 +324,7 @@
     try {
       const data = await request(adminUrl("program"));
       fillProgram(data.program);
+      byId("openSettlement").textContent = `場次結算｜待核銷 ${data.program?.pendingSettlementCount ?? 0}`;
       byId("overviewMembers").textContent = Number(data.program?.issuedCardCount || 0).toLocaleString("zh-TW");
       byId("overviewBalance").textContent = Number.isSafeInteger(data.program?.totalBalance)
         ? "NT$ " + data.program.totalBalance.toLocaleString("zh-TW") : "—";
@@ -613,9 +622,11 @@
     });
   }
   async function reviewDebit(action, detail) {
-    const originalPrice = detail.originalPrice ?? Number(prompt("消費原價（整數元）", ""));
+    const originalPrice = detail.originalPrice ?? Number(prompt("確認或修正消費原價（整數元）", detail.proposedOriginalPrice ?? ""));
     if (!Number.isSafeInteger(originalPrice) || originalPrice <= 0) return;
-    const amount = detail.quotedAmount ?? Number(prompt("確認扣款金額（整數元）", ""));
+    const discounted = originalPrice * (currentProgram?.discountBasisPoints ?? 9000) / 10000;
+    const amount = detail.quotedAmount ?? (detail.proposedOriginalPrice != null && Number.isSafeInteger(discounted)
+      ? discounted : Number(prompt("確認折後扣款金額（整數元）", Number.isSafeInteger(discounted) ? discounted : "")));
     if (!Number.isSafeInteger(amount) || amount <= 0) return;
     const adjustmentInput = prompt("額外優惠或補償金額（整數元，無調整可留空）", "");
     if (adjustmentInput === null) return;
@@ -630,7 +641,7 @@
     return send({action:"approve_debit_request", requestId:action.id, originalPrice, amount, adjustment, adjustmentReason, workId:detail.note || "member-request",
       discountPolicyId:currentProgram?.discountRoundingPolicy || "staff_confirmed_manual_amount", operationId:op("approve-debit")});
   }
-  async function review(action,detail){if(detail.kind==="purchase") return reviewPurchase(action, detail);if(action.type==="stored_value_topup_review"){if(confirm(`確認收到 ${detail.memberNumber} 的 NT$ ${Number(detail.amount).toLocaleString("zh-TW")}？`))return send({action:"approve_topup_request",requestId:action.id,operationId:op("approve-topup")});return}if(action.type==="stored_value_claim_review"){if(confirm(`原會員：${detail.holderName || "—"}｜申請姓名：${detail.claimedName || "—"}｜LINE：${detail.displayName || "—"}\n核准 ${detail.memberNumber} 的認領？`))return send({action:"approve_claim",requestId:action.id,operationId:op("approve-claim")});return}if(action.type==="stored_value_rebind_review"){if(confirm(`核准 ${detail.memberNumber} 更換 LINE 綁定？舊綁定將立即失效。`))return send({action:"approve_rebind",requestId:action.id,operationId:op("approve-rebind")});return}if(action.type==="stored_value_debit_review") return reviewDebit(action, detail);const personId=prompt("核對後請輸入既有 canonical Person ID。核准本申請不會自動開卡或入帳。");if(personId)return send({action:"approve_member_application",requestId:action.id,personId,operationId:op("approve-application")})}
+  async function review(action,detail){if(detail.kind==="purchase") return reviewPurchase(action, detail);if(action.type==="stored_value_topup_review"){if(confirm(`確認收到 ${detail.memberNumber} 的 NT$ ${Number(detail.amount).toLocaleString("zh-TW")}？`))return send({action:"approve_topup_request",requestId:action.id,operationId:op("approve-topup")});return}if(action.type==="stored_value_claim_review"){if(confirm(`原會員：${detail.holderName || "—"}｜申請姓名：${detail.claimedName || "—"}｜LINE：${detail.displayName || "—"}\n核准 ${detail.memberNumber} 的認領？`))return send({action:"approve_claim",requestId:action.id,operationId:op("approve-claim")});return}if(action.type==="stored_value_rebind_review"){if(confirm(`核准 ${detail.memberNumber} 更換 LINE 綁定？舊綁定將立即失效。`))return send({action:"approve_rebind",requestId:action.id,operationId:op("approve-rebind")});return}if(action.type==="stored_value_debit_review"){if(detail.sessionPayment){out.textContent="這筆申請請在場次結算統一核銷。";return}return reviewDebit(action, detail);}const personId=prompt("核對後請輸入既有 canonical Person ID。核准本申請不會自動開卡或入帳。");if(personId)return send({action:"approve_member_application",requestId:action.id,personId,operationId:op("approve-application")})}
   async function reject(action){const reason=prompt("拒絕原因");if(!reason)return;const actionName=action.type==="stored_value_topup_review"?"reject_topup_request":action.type==="stored_value_claim_review"?"reject_claim":action.type==="stored_value_rebind_review"?"reject_rebind":action.type==="stored_value_debit_review"?"reject_debit_request":"reject_member_application";return send({action:actionName,requestId:action.id,reason})}
   let pendingCursor = null;
   const pendingLabels = {
@@ -654,7 +665,7 @@
         const title = document.createElement("strong");
         title.textContent = pendingLabels[action.type] || "申請";
         const identity = document.createElement("p");
-        identity.textContent = [detail.name, detail.memberNumber, detail.note].filter(Boolean).join(" · ");
+        identity.textContent = [detail.name, detail.memberNumber, detail.note, detail.paymentMethod === "transfer" ? "轉帳" : detail.paymentMethod === "cash" ? "現金" : ""].filter(Boolean).join(" · ");
         const actions = document.createElement("div");
         actions.className = "pending-actions";
         actions.append(button(action.type === "stored_value_topup_review" ? "確認已收款" : "審核",
@@ -663,7 +674,7 @@
         row.append(title, identity);
         if (action.type === "stored_value_debit_review") {
           const session = document.createElement("p");
-          session.textContent = debitSessionLabel(detail);
+          session.textContent = debitSessionLabel(detail) + (detail.proposedOriginalPrice == null ? "" : "｜玩家填報原價 " + settlementMoney(detail.proposedOriginalPrice));
           row.append(session);
         }
         row.append(actions);
@@ -713,7 +724,11 @@
       const target = byId("daily");
       const rows = [
         ["首次購卡收款", daily.initialReceipts], ["續儲收款", daily.topupReceipts],
-        ["實際收款合計", daily.cashReceived], ["儲值退款（現金退回）", daily.cashRefunds],
+        ["場次現金收款（扣除已列續儲）", daily.sessionCashReceived ?? 0],
+        ["場次轉帳收款（扣除已列續儲）", daily.sessionTransferReceived ?? 0],
+        ["會員現場付款（已含於場次收款）", daily.memberOnSiteReceipts ?? 0],
+        ["會員消費原價", daily.memberOriginalTotal ?? 0], ["會員優惠", daily.memberDiscountTotal ?? 0],
+        ["實際收款合計", (daily.cashReceived ?? 0) + (daily.sessionCashReceived ?? 0) + (daily.sessionTransferReceived ?? 0)], ["儲值退款（現金退回）", daily.cashRefunds],
         ["消費扣款", daily.purchaseDebits],
         ["消費退款（退回卡內）", daily.purchaseRefunds], ["舊卡補登餘額", daily.legacyOpeningBalance]
       ];
@@ -794,7 +809,10 @@
         const row = document.createElement("div");
         row.className = "pending-card";
         row.textContent = `${card.holderName}｜${card.memberNumber}｜${card.amount == null ? "金額待核對" : settlementMoney(card.amount)}｜${card.status === "approved" ? "已扣款" : "待扣款"}`;
-        if (report?.status === "submitted" && card.status === "pending") row.append(button("核准這位會員扣款", async () => {
+        if (card.payment) {
+          row.textContent += `｜${card.entryMethod === "manual" ? "員工手動" : "一般申請"}｜原價 ${settlementMoney(card.originalPrice)}｜優惠 ${settlementMoney(card.originalPrice - card.payment.due)}｜會員價 ${settlementMoney(card.payment.due)}｜現場差額 ${settlementMoney(card.payment.onSite)}｜續儲 ${settlementMoney(card.payment.topup)}｜${card.payment.method === "transfer" ? "轉帳" : card.payment.method === "cash" ? "現金" : "儲值卡"}｜${card.checked ? "已核對" : "未核對"}`;
+        }
+        if (report?.status === "submitted" && card.status === "pending" && !card.payment) row.append(button("核准這位會員扣款", async () => {
           try {
             await reviewDebit({ id: card.requestId }, { ...card, note: view.session.title,
               sessionStartsAt: view.session.startsAt, quotedAmount: card.amount });
@@ -804,7 +822,7 @@
         settlementSummary.append(row);
       }
       byId("returnSettlement").hidden = report?.status !== "submitted";
-      byId("confirmSettlement").hidden = report?.status !== "submitted" || view.cards.some(card => card.status !== "approved");
+      byId("confirmSettlement").hidden = report?.status !== "submitted" || view.cards.some(card => card.status !== "approved" && !card.payment);
     } catch (error) {
       if (JSON.stringify(selection) !== JSON.stringify(settlementSelection())) return;
       resetSettlementSummary(error.message === "stored_value_host_access_denied" ? "請先設定人數與主持人。" : "暫時無法讀取場次結算。");
@@ -1173,6 +1191,19 @@
       else importButton.hidden = true;
     }
   };
+  for (const [id, enabled] of [["enableManualDebit", true], ["disableManualDebit", false]]) {
+    byId(id).onclick = async () => {
+      const field = byId("manualDebitPassword"), control = byId(id);
+      if (enabled && !field.reportValidity()) return;
+      control.disabled = true;
+      try {
+        await send({action:"configure_manual_debit", enabled, password:enabled ? field.value : ""});
+        field.value = "";
+        out.textContent = enabled ? "已開啟員工手動扣抵。" : "已關閉員工手動扣抵。";
+      } catch { out.textContent = "無法更新員工手動扣抵設定。"; }
+      finally { control.disabled = false; }
+    };
+  }
   byId("saveProgram").onclick=()=>send({action:"configure_program",name:byId("programName").value,memberNumberPrefix:byId("programPrefix").value,purchasePrice:Number(byId("purchasePrice").value),initialCredit:Number(byId("initialCredit").value),discountBasisPoints:Number(byId("discountBasisPoints").value),discountRoundingPolicy:byId("discountRoundingPolicy").value,businessRulesStatus:byId("businessRulesStatus").value,status:byId("programStatus").value,paymentInformation:{bankName:byId("paymentBankName").value,bankCode:byId("paymentBankCode").value,accountNumber:byId("paymentAccountNumber").value,accountName:byId("paymentAccountName").value,instructions:byId("paymentInstructions").value,visible:byId("paymentVisible").value==="yes"},operationId:op("program")}).catch(error=>out.textContent="方案儲存失敗："+error.message);
   let pendingIssue;
   let lastIssueLookup = null;

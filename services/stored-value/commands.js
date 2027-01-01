@@ -21,7 +21,7 @@ function dailyViewId(studioId, date) {
 }
 
 function taipeiAccountingDate(iso) {
-  return new Date(Date.parse(iso) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return M.taipeiDate(iso);
 }
 
 function dailyLedgerTotals(previous, entry) {
@@ -32,6 +32,9 @@ function dailyLedgerTotals(previous, entry) {
   return {
     initialReceipts, topupReceipts, cashReceived: initialReceipts + topupReceipts,
     purchaseDebits: add("purchaseDebits", "purchase_debit"),
+    memberOriginalTotal: (previous.memberOriginalTotal || 0) + (type === "purchase_debit" ? entry.originalPrice ?? 0 : 0),
+    memberDiscountTotal: (previous.memberDiscountTotal || 0) + (type === "purchase_debit"
+      ? (entry.originalPrice ?? entry.amount) - (entry.sessionPayment?.due ?? entry.amount) : 0),
     purchaseRefunds: add("purchaseRefunds", "purchase_reversal_credit"),
     legacyOpeningBalance: add("legacyOpeningBalance", "legacy_opening_balance"),
     cashRefunds: add("cashRefunds", "topup_refund_debit"),
@@ -43,7 +46,7 @@ function dailyLedgerTotals(previous, entry) {
 function view(card) {
   return {
     studioId: card.studioId, programId: card.programId, cardId: card.cardId, personId: card.personId,
-    memberNumber: card.memberNumber, holderName: card.holderName || "", balance: card.balance,
+    memberNumber: card.memberNumber, holderName: card.holderName || "", balance: card.balance, availableBalance: card.balance - (card.reservedDebitBalance || 0),
     paymentStatus: card.paymentStatus, activationScheduledAt: card.activationScheduledAt,
     activationTimezone: card.activationTimezone || "Asia/Taipei", activationStatus: card.activationStatus,
     claimStatus: card.claimStatus, claimedAt: card.claimedAt || null, purchasedAt: card.purchasedAt || null,
@@ -78,6 +81,8 @@ function programView(program, { includeHiddenPayment = false } = {}) {
     purchasePrice: program.purchasePrice, initialCredit: program.initialCredit,
     discountBasisPoints: program.discountBasisPoints, discountRoundingPolicy: program.discountRoundingPolicy || null,
     memberNumberPrefix: program.memberNumberPrefix, status: program.status,
+    manualDebitEnabled: program.manualDebitEnabled === true,
+    pendingSettlementCount: program.pendingSettlementCount ?? 0,
     businessRulesStatus: program.businessRulesStatus, issuedCardCount: program.issuedCardCount || 0,
     updatedAt: program.updatedAt || program.createdAt,
     paymentInformation: payment && (payment.visible || includeHiddenPayment) ? payment : null,
@@ -113,11 +118,13 @@ async function once(tx, studioId, operationId, request, work) {
 
 async function applyLedger(tx, card, entry, operation, daily, program) {
   const scope = card.studioId;
+  if (entry.balanceAfter < (card.reservedDebitBalance || 0)) M.fail("stored_value_reserved_balance");
   const transactionSummary = {
     studioId: scope, cardId: card.cardId, operationId: entry.operationId, type: entry.type, amount: entry.amount,
     balanceAfter: entry.balanceAfter, createdAt: entry.createdAt, workId: entry.workId || null,
     ...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
     ...(entry.sessionStartsAt ? { sessionStartsAt: entry.sessionStartsAt } : {}),
+    ...(entry.sessionPayment ? { sessionPayment: entry.sessionPayment } : {}),
     originalPrice: entry.originalPrice || null, reversesTransactionId: entry.reversesTransactionId || null,
     refundsTransactionId: entry.refundsTransactionId || null
   };
@@ -207,6 +214,8 @@ async function configureProgram(db, { studioId, operationId, actor, now, name, p
       issuedCardCount: existing ? Number(existing.issuedCardCount || 0) : 0,
       nextMemberSequence: existing?.nextMemberSequence ?? 1,
       totalBalance: existing?.totalBalance ?? (existing?.issuedCardCount ? null : 0),
+      manualDebitEnabled: existing?.manualDebitEnabled === true,
+      pendingSettlementCount: existing?.pendingSettlementCount ?? 0,
       paymentInformation: request.paymentInformation ?? existing?.paymentInformation ?? null,
       createdAt: existing ? existing.createdAt : now, createdBy: existing ? existing.createdBy : actor.personId,
       updatedAt: now, updatedBy: actor.personId
@@ -362,6 +371,33 @@ async function postCreditInTransaction(tx, { studioId, cardId, operationId, acto
   });
 }
 
+async function settleSessionPayment(tx, { studioId, actor, row, now }) {
+  const scope = requireActor(actor, "stored_value.charge", studioId);
+  const payment = row.sessionPayment;
+  const cardKey = path("storedValueCards", row.cardId);
+  const dailyKey = path("storedValueDailyViews", dailyViewId(scope, taipeiAccountingDate(now)));
+  const programKey = path("storedValuePrograms", scope);
+  const [card, program] = await Promise.all([tx.get(cardKey), tx.get(programKey)]);
+  assertProgram(program, scope, { requireActive: true });
+  if (!M.isEffective(card, now, scope) || !payment ||
+      (card.reservedDebitBalance || 0) < payment.reserved) M.fail("stored_value_session_payment_invalid");
+  if (payment.topup) {
+    await postCreditInTransaction(tx, {studioId: scope, cardId: row.cardId, operationId: "session-topup-" + row.id,
+      actor, now, type: "topup_credit", amount: payment.topup, paymentReference: "場次核銷 " + row.sessionId});
+  }
+  return once(tx, scope, "session-debit-" + row.id, { requestId: row.id, payment }, async operation => {
+    const [funded, daily, currentProgram] = await Promise.all([tx.get(cardKey), tx.get(dailyKey), tx.get(programKey)]);
+    const released = { ...funded, reservedDebitBalance: funded.reservedDebitBalance - payment.reserved };
+    const entry = Ledger.record({studioId: scope, operationId: operation.id, type: "purchase_debit",
+      amount: payment.card, card: released, actorPersonId: actor.personId, now, originalPrice: row.originalPrice,
+      workId: row.note, sessionId: row.sessionId, sessionStartsAt: row.sessionStartsAt});
+    entry.sessionPayment = payment;
+    entry.discountPolicyId = currentProgram.discountRoundingPolicy;
+    const result = await applyLedger(tx, released, entry, operation, daily, currentProgram);
+    return { transactionId: operation.id, balance: result.card.balance };
+  });
+}
+
 async function postCredit(db, input) {
   return db.transact(tx => postCreditInTransaction(tx, input));
 }
@@ -511,5 +547,5 @@ async function updateCardStatus(db, { studioId, cardId, operationId, actor, now,
 
 module.exports = {
   configureProgram, issueCard, issueCardForNewPerson, issueCardInTransaction, postCredit, postCreditInTransaction, executeStoredValueDebit, executeStoredValueDebitInTransaction,
-  reversePurchase, refundTopup, updateActivation, updateCardStatus, view, adminCardView, normalizeMemberSearch, programView, assertProgram, dailyViewId, taipeiAccountingDate, dailyLedgerTotals
+  settleSessionPayment, reversePurchase, refundTopup, updateActivation, updateCardStatus, view, adminCardView, normalizeMemberSearch, programView, assertProgram, dailyViewId, taipeiAccountingDate, dailyLedgerTotals
 };

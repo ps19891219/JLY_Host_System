@@ -100,6 +100,10 @@ function isoDate(value) {
   return value;
 }
 
+function taipeiDate(now) {
+  return new Date(Date.parse(isoDate(now)) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 function isEffective(card, now, expectedStudioId = null) {
   const current = Date.parse(isoDate(now));
   const activation = card && card.activationScheduledAt ? Date.parse(isoDate(card.activationScheduledAt)) : NaN;
@@ -109,7 +113,7 @@ function isEffective(card, now, expectedStudioId = null) {
 }
 
 function computeBalance(balance, type, amount) {
-  money(balance); money(amount, { positive: type !== "legacy_opening_balance" });
+  money(balance); money(amount, { positive: !["legacy_opening_balance", "purchase_debit"].includes(type) });
   const sign = CREDIT.has(type) ? 1 : DEBIT.has(type) ? -1 : 0;
   if (!sign) fail("stored_value_type_invalid");
   const next = balance + sign * amount;
@@ -130,3 +134,5 @@ module.exports = {
   memberNumberKey, auditKey, memberNumberPrefix, memberNumber, generateMemberNumber, validateOperationId,
   isoDate, isEffective, computeBalance, exactDiscountAmount
 };
+
+module.exports.taipeiDate = taipeiDate;

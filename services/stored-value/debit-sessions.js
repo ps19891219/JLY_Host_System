@@ -2,6 +2,7 @@
 
 const { createHash } = require("node:crypto");
 const M = require("./model");
+const Commands = require("./commands");
 
 function dayPath(studioId, date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") ||
@@ -127,7 +128,8 @@ async function updateSessions(db, studioId, { rows, title, originalPrice, cancel
       const session = day?.studioId === studioId && day.sessions.find(item => item.id === sessionId);
       if (!session || session.status === "cancelled") M.fail("stored_value_session_missing");
       const settlement = await tx.get(settlementPath(studioId, sessionId));
-      if (!cancel && settlement?.report?.status) M.fail("stored_value_session_already_submitted");
+      if (settlement?.debitOpen === true) M.fail("stored_value_session_close_intake_required");
+      if (settlement?.report?.status) M.fail("stored_value_session_already_submitted");
       if (!cancel && originalPrice != null && session.headcount != null) M.money(originalPrice * session.headcount, { positive: true });
       const next = { ...session, ...(nextTitle === null ? {} : { title: nextTitle, titleEditedAt: now }),
         ...(originalPrice == null ? {} : { originalPrice }), ...(cancel ? { status: "cancelled" } : {}) };
@@ -179,6 +181,7 @@ async function prepareAssignments(tx, studioId, configured, hostPersonId, actor,
   const hostDays = new Map(), writes = [];
   for (const { session, settlement } of configured) {
     if (settlement?.report?.status) M.fail("stored_value_session_already_submitted");
+    if (settlement?.debitOpen === true) M.fail("stored_value_session_close_intake_required");
     if (settlement && settlement.studioId !== studioId) M.fail("stored_value_scope_invalid");
     const headcount = settlement?.headcount ?? session.headcount;
     if (!Number.isSafeInteger(headcount) || headcount < 1 || headcount > 100) {
@@ -257,10 +260,29 @@ async function loadSettlement(tx, studioId, date, sessionId, hostPersonId = null
   return { path, session, current, rows };
 }
 
+async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, open, now }) {
+  if (typeof open !== "boolean" || (open && date !== M.taipeiDate(now))) M.fail("stored_value_session_intake_invalid");
+  return db.transact(async tx => {
+    const dayKey = dayPath(studioId, date);
+    const key = settlementPath(studioId, sessionId);
+    const [day, settlement] = await Promise.all([tx.get(dayKey), tx.get(key)]);
+    const session = day?.studioId === studioId && day.sessions.find(item => item.id === sessionId);
+    if (settlement?.studioId !== studioId || settlement.hostPersonId !== hostPersonId ||
+        settlement.date !== date) M.fail("stored_value_host_access_denied");
+    if (!session || session.status === "cancelled" || !(session.originalPrice > 0) || settlement.report?.status) {
+      M.fail("stored_value_session_intake_invalid");
+    }
+    tx.set(dayKey, { ...day, sessions: day.sessions.map(item => item.id === sessionId ? { ...item, debitOpen: open } : item) });
+    tx.set(key, { ...settlement, debitOpen: open, intakeUpdatedAt: now });
+    return { open };
+  });
+}
+
 function summarizeSettlement(current, rows) {
   const cards = rows.filter(row => ["pending", "approved"].includes(row.status)).map(row => ({
     requestId: row.id, holderName: row.holderName || "會員", memberNumber: row.memberNumber || "",
-    amount: row.status === "approved" ? row.amount : row.quotedAmount, originalPrice: row.originalPrice, status: row.status
+    amount: row.sessionPayment?.card ?? (row.status === "approved" ? row.amount : row.quotedAmount),
+    originalPrice: row.originalPrice, status: row.status, entryMethod: row.entryMethod || "listed", payment: row.sessionPayment || null, checked: row.hostChecked === true
   }));
   const otherCount = current.headcount - cards.length;
   if (otherCount < 0) M.fail("stored_value_session_headcount_exceeded");
@@ -272,9 +294,20 @@ function settlementView(db, studioId, date, sessionId, hostPersonId = null) {
   return db.transact(async tx => {
     const { session, current, rows } = await loadSettlement(tx, studioId, date, sessionId, hostPersonId);
     const { cards, ...totals } = summarizeSettlement(current, rows);
-    return { session, headcount: current.headcount, report: current.report || null, ...totals,
+    return { session, debitOpen: current.debitOpen === true && session.debitOpen === true, headcount: current.headcount, report: current.report || null, ...totals,
       cardCount: cards.length, approvedCardCount: cards.filter(card => card.status === "approved").length,
-      ...(hostPersonId === null ? { cards } : {}) };
+      cards };
+  });
+}
+
+async function checkSessionPayment(db, studioId, {date, sessionId, hostPersonId, requestId, checked, now}) {
+  if (typeof checked !== "boolean") M.fail("stored_value_session_payment_invalid");
+  return db.transact(async tx => {
+    const {current, rows} = await loadSettlement(tx, studioId, date, sessionId, hostPersonId);
+    const row = rows.find(item => item.id === requestId);
+    if (current.report?.status || !row?.sessionPayment || row.status !== "pending") M.fail("stored_value_session_payment_invalid");
+    tx.set("storedValueDebitRequests/" + requestId, { ...row, hostChecked: checked, hostCheckedAt: checked ? now : null });
+    return { checked };
   });
 }
 
@@ -291,16 +324,28 @@ async function submitSettlement(db, studioId, { date, sessionId, hostPersonId, c
   return db.transact(async tx => {
     const { path, current, rows } = await loadSettlement(tx, studioId, date, sessionId, hostPersonId);
     if (current.report?.status) M.fail("stored_value_session_already_submitted");
+    if (current.debitOpen === true) M.fail("stored_value_session_close_intake_required");
     const totals = summarizeSettlement(current, rows);
     const adjustmentTotal = normalized.reduce((sum, row) => sum + row.amount, 0);
-    const expected = M.money(totals.otherExpected + adjustmentTotal);
+    if (totals.cards.some(card => card.payment && !card.checked && card.status === "pending")) M.fail("stored_value_session_unchecked");
+    const payments = totals.cards.flatMap(card => card.payment ? [card.payment] : []);
+    const memberOnSite = payments.reduce((sum, item) => sum + item.onSite, 0);
+    const memberTopup = payments.reduce((sum, item) => sum + item.topup, 0);
+    const cashTopups = payments.filter(item => item.method === "cash").reduce((sum, item) => sum + item.topup, 0);
+    const transferTopups = memberTopup - cashTopups;
+    if (cashReceived < cashTopups || transferReceived < transferTopups) M.fail("stored_value_session_topup_not_received");
+    const expected = M.money(totals.otherExpected + adjustmentTotal + memberOnSite + memberTopup);
     const difference = M.money(cashReceived + transferReceived) - expected;
     if (cashCount + transferCount > totals.otherCount) M.fail("stored_value_session_headcount_exceeded");
     const reason = String(differenceReason || "").trim().slice(0, 160);
     if ((difference || cashCount + transferCount !== totals.otherCount) && !reason) M.fail("stored_value_settlement_difference_reason_required");
     const report = { status: "submitted", submittedAt: now, submittedBy: hostPersonId, cashReceived, transferReceived, cashCount, transferCount,
+      memberOnSite, memberTopup, cashTopups, transferTopups,
       otherExpected: expected, otherCount: totals.otherCount, adjustmentTotal, adjustments: normalized,
       requestIds: totals.cards.map(card => card.requestId).sort(), difference, differenceReason: reason };
+    const programPath = "storedValuePrograms/" + studioId;
+    const program = await tx.get(programPath);
+    if (program) tx.set(programPath, { ...program, pendingSettlementCount: (program.pendingSettlementCount || 0) + 1 });
     tx.set(path, { ...current, report });
     return { status: report.status };
   });
@@ -313,24 +358,51 @@ async function confirmSettlement(db, studioId, { date, sessionId, actor, now }) 
     if (report?.status === "settled") return { status: "settled", idempotent: true };
     if (report?.status !== "submitted") M.fail("stored_value_session_submission_required");
     const totals = summarizeSettlement(current, rows);
-    if (totals.cards.some(card => card.status !== "approved")) M.fail("stored_value_session_debits_pending");
+    if (totals.cards.some(card => card.status !== "approved" && !card.payment)) M.fail("stored_value_session_debits_pending");
     if (JSON.stringify(totals.cards.map(card => card.requestId).sort()) !== JSON.stringify(report.requestIds)) {
       M.fail("stored_value_session_reports_changed");
     }
+    const dailyPath = "storedValueDailyViews/" + Commands.dailyViewId(studioId, Commands.taipeiAccountingDate(now));
+    for (const row of rows.filter(row => row.status === "pending" && row.sessionPayment)) {
+      if (!row.hostChecked) M.fail("stored_value_session_unchecked");
+      const result = await Commands.settleSessionPayment(tx, { studioId, actor, row, now });
+      const actionPath = "pendingActions/" + row.id;
+      const viewPath = "pendingActionStudioViews/" + studioId;
+      const [action, pending] = await Promise.all([tx.get(actionPath), tx.get(viewPath)]);
+      if (!action || action.responsibleStudioId !== studioId) M.fail("stored_value_session_payment_invalid");
+      tx.set("storedValueDebitRequests/" + row.id, { ...row, status: "approved", approvedAt: now,
+        approvedBy: actor.personId, amount: row.sessionPayment.card, transactionId: result.transactionId, balanceAfter: result.balance });
+      tx.set(actionPath, { ...action, status: "accepted", resolvedAt: now, resolvedBy: actor.personId });
+      if (pending) {
+        if (pending.studioId !== studioId) M.fail("stored_value_scope_invalid");
+        const actions = (pending.actions || []).filter(item => item.id !== row.id);
+        tx.set(viewPath, { ...pending, actions, count: actions.length, builtAt: now });
+      }
+    }
+    const daily = await tx.get(dailyPath) || { studioId, date: Commands.taipeiAccountingDate(now), credit: 0, debit: 0, count: 0 };
+    tx.set(dailyPath, { ...daily, sessionCashReceived: (daily.sessionCashReceived || 0) + report.cashReceived - (report.cashTopups || 0),
+      sessionTransferReceived: (daily.sessionTransferReceived || 0) + report.transferReceived - (report.transferTopups || 0),
+      memberOnSiteReceipts: (daily.memberOnSiteReceipts || 0) + (report.memberOnSite || 0), updatedAt: now });
+    const programPath = "storedValuePrograms/" + studioId;
+    const program = await tx.get(programPath);
+    if (program) tx.set(programPath, { ...program, pendingSettlementCount: Math.max(0, (program.pendingSettlementCount || 0) - 1) });
     tx.set(path, { ...current, report: { ...report, status: "settled", confirmedAt: now,
       confirmedBy: actor.personId, cardTotal: totals.cardTotal } });
     return { status: "settled" };
-  });
+  }, { staged: true });
 }
 
 async function returnSettlement(db, studioId, { date, sessionId, actor, now }) {
   return db.transact(async tx => {
     const { path, current } = await loadSettlement(tx, studioId, date, sessionId);
     if (current.report?.status !== "submitted") M.fail("stored_value_session_submission_required");
+    const programPath = "storedValuePrograms/" + studioId;
+    const program = await tx.get(programPath);
+    if (program) tx.set(programPath, { ...program, pendingSettlementCount: Math.max(0, (program.pendingSettlementCount || 0) - 1) });
     tx.set(path, { ...current, report: null, previousReport: { ...current.report,
       returnedAt: now, returnedBy: actor.personId } });
     return { status: "open" };
   });
 }
 
-Object.assign(module.exports, { assignSessions, hostDayPath, settlementPath, configureSettlement, settlementView, submitSettlement, confirmSettlement, returnSettlement });
+Object.assign(module.exports, { checkSessionPayment, setSessionIntake, assignSessions, hostDayPath, settlementPath, configureSettlement, settlementView, submitSettlement, confirmSettlement, returnSettlement });

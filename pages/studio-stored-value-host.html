@@ -130,12 +130,48 @@
         line.textContent = text;
         hostSummary.append(line);
       }
+      for (const card of view.cards || []) {
+        const row = document.createElement('p');
+        const payment = card.payment;
+        row.textContent = payment ? `${card.holderName}｜${card.entryMethod === "manual" ? "員工手動" : "一般申請"}｜原價 ${formatMoney(card.originalPrice)}｜優惠 ${formatMoney(card.originalPrice - payment.due)}｜會員價 ${formatMoney(payment.due)}｜待扣 ${formatMoney(payment.card)}｜現場 ${formatMoney(payment.onSite)}｜續儲 ${formatMoney(payment.topup)}｜${payment.method === 'transfer' ? '轉帳' : payment.method === 'cash' ? '現金' : '儲值卡'}` : `${card.holderName}｜${formatMoney(card.amount)}`;
+        if (payment && !view.report && card.status === 'pending') {
+          const check = document.createElement('button');
+          check.type = 'button';
+          check.textContent = card.checked ? '已核對，按此撤回' : '標記已核對';
+          check.onclick = async () => {
+            check.disabled = true;
+            try {
+              await api('POST', {action:'check_host_payment', ...selection, requestId:card.requestId, checked:!card.checked});
+              if (JSON.stringify(selection) === JSON.stringify(hostSelection())) await hostSession.onchange();
+            } catch { check.disabled = false; }
+          };
+          row.append(check);
+        }
+        hostSummary.append(row);
+      }
       if (!view.report) {
+        const intake = document.createElement('button');
+        intake.type = 'button';
+        intake.textContent = view.debitOpen ? '關閉扣抵' : '開放扣抵';
+        intake.onclick = async () => {
+          intake.disabled = true;
+          try {
+            await api('POST', {action:'set_host_intake', ...selection, open:!view.debitOpen});
+            if (JSON.stringify(selection) === JSON.stringify(hostSelection())) await hostSession.onchange();
+          } catch {
+            intake.disabled = false;
+            hostSummary.append(document.createTextNode('無法更新扣抵狀態，請確認場次日期及原價。'));
+          }
+        };
+        hostSummary.append(intake);
         hostForm.reset();
         byId('hostCashCount').value = view.otherCount;
-        byId('hostCashReceived').value = view.otherExpected;
+        const cash = view.cards.reduce((sum, card) => sum + (card.payment?.method === 'cash' ? card.payment.onSite + card.payment.topup : 0), 0);
+        const transfer = view.cards.reduce((sum, card) => sum + (card.payment?.method === 'transfer' ? card.payment.onSite + card.payment.topup : 0), 0);
+        byId('hostCashReceived').value = view.otherExpected + cash;
+        byId('hostTransferReceived').value = transfer;
         renderHostEstimate();
-        show(hostForm);
+        show(hostForm, !view.debitOpen);
       }
     } catch { resetHostSettlement('無法讀取結算，請確認你是這個場次的當班主持人。'); }
   };
@@ -149,7 +185,7 @@
     if (!hostView) return;
     const adjustments = hostAdjustments();
     const adjustmentTotal = adjustments.reduce((sum, row) => sum + row.amount, 0);
-    const expected = hostView.otherExpected + adjustmentTotal;
+    const expected = hostView.otherExpected + (hostView.cards || []).reduce((sum, card) => sum + (card.payment ? card.payment.onSite + card.payment.topup : 0), 0) + adjustmentTotal;
     const received = Number(byId('hostCashReceived').value) + Number(byId('hostTransferReceived').value);
     byId('hostSettlementEstimate').textContent = adjustments.some(row => !row.player || !row.reason || !Number.isSafeInteger(row.amount) || row.amount >= 0)
       ? '請核對優惠或補償的姓名、正整數金額和原因。'

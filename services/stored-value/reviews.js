@@ -70,13 +70,14 @@ async function approveDebitRequest(db, { studioId, requestId, operationId, actor
     if (!request || request.studioId !== scope || !action || action.responsibleStudioId !== scope) M.fail("stored_value_debit_request_missing");
     if (request.status === "approved") return { cardId: request.cardId, transactionId: request.transactionId, balance: request.balanceAfter, status: "approved", idempotent: true };
     if (request.status !== "pending") M.fail("stored_value_debit_request_not_pending");
+    if (request.sessionPayment) M.fail("stored_value_session_confirmation_required");
     if (request.sessionId) {
       const settlement = await tx.get(DebitSessions.settlementPath(scope, request.sessionId));
       if (settlement?.date) {
         const day = await tx.get(DebitSessions.dayPath(scope, settlement.date));
         const session = day?.studioId === scope && day.sessions.find(item => item.id === request.sessionId);
         if (!session || session.status === "cancelled" || session.title !== request.note ||
-            session.originalPrice !== request.originalPrice) M.fail("stored_value_session_changed");
+            (session.originalPrice ?? null) !== request.originalPrice) M.fail("stored_value_session_changed");
       }
       if (settlement?.hostPersonId && settlement.report?.status !== "submitted") M.fail("stored_value_session_submission_required");
     }
@@ -85,7 +86,8 @@ async function approveDebitRequest(db, { studioId, requestId, operationId, actor
       workId = request.note;
       amount = request.quotedAmount ?? amount;
     }
-    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId, sessionId: request.sessionId, sessionStartsAt: request.sessionStartsAt, calculateDiscount: request.originalPrice != null, adjustment, adjustmentReason });
+    if (request.proposedOriginalPrice != null) workId = request.note;
+    const result = await Commands.executeStoredValueDebitInTransaction(tx, { studioId: scope, cardId: request.cardId, operationId: rawOperationId, actor, now, amount, originalPrice, workId, discountPolicyId, sessionId: request.sessionId, sessionStartsAt: request.sessionStartsAt, calculateDiscount: request.originalPrice != null || request.proposedOriginalPrice != null, adjustment, adjustmentReason });
     tx.set(requestPath, { ...request, status: "approved", approvedAt: now, approvedBy: actor.personId, operationId: rawOperationId, transactionId: result.transactionId, amount: amount - adjustment, originalPrice, adjustment, adjustmentReason, balanceAfter: result.balance });
     tx.set(path("pendingActions", requestId), resolvedAction(action, "accepted", actor, now));
     tx.set(path("pendingActionStudioViews", scope), withoutPending(pending, requestId, now, scope));
@@ -234,6 +236,14 @@ async function rejectRequest(db, { studioId, kind, requestId, actor, now, reason
     const bindingLineUserId = kind === "claim" ? request.lineUserId : kind === "rebind" ? request.newLineUserId : null;
     const bindingPath = bindingLineUserId ? path("storedValueLineBindings", M.lineKey(scope, bindingLineUserId)) : null;
     const binding = bindingPath ? await tx.get(bindingPath) : null;
+    if (kind === "debit" && request.sessionPayment) {
+      const cardKey = path("storedValueCards", request.cardId);
+      const card = await tx.get(cardKey);
+      if (card?.studioId !== scope) M.fail("stored_value_card_missing");
+      const next = { ...card, reservedDebitBalance: M.money((card.reservedDebitBalance || 0) - request.sessionPayment.reserved) };
+      tx.set(cardKey, next);
+      tx.set(path("storedValueCardViews", request.cardId), Commands.view(next));
+    }
     tx.set(requestPath, { ...request, status: "rejected", rejectedAt: now, rejectedBy: actor.personId, rejectionReason: normalizedReason });
     if (request.lineUserId) Notifications.enqueue(tx, { studioId: scope, eventId: requestId, type: "request_rejected", targetId: requestId, now, lineUserId: request.lineUserId });
     if (binding && binding.studioId === scope && binding.requestId === requestId) tx.set(bindingPath, { ...binding, status: "rejected", rejectedAt: now, rejectedBy: actor.personId });

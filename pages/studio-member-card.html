@@ -40,6 +40,7 @@
   <section class="panel hidden" id="applicationPanel">
     <h2>我要購買會員卡</h2><p class="muted">店家確認收到款項後，才會開卡及入帳。</p>
     <p id="purchasePriceText"></p>
+    <label>付款方式<select id="purchaseMethod"><option value="cash">現金</option></select></label>
     <div id="purchasePayment" class="hidden"><p id="purchasePaymentText" style="white-space:pre-line"></p><button type="button" class="gray" id="copyPayment">複製銀行代碼及帳號</button></div>
     <input id="applicantName" maxlength="80" placeholder="姓名（必填）"><input id="applicantContact" maxlength="120" placeholder="店家可核對的聯絡資料">
     <textarea id="applicantNote" maxlength="500" placeholder="補充說明"></textarea><button id="applicationButton">送出申請</button><button class="gray" id="backToClaimButton">返回會員編號認領</button>
@@ -56,20 +57,32 @@
     <form id="debitForm" class="hidden">
       <div id="listedDebitFields"><label>遊玩日期（台灣時間）<input id="debitDate" type="date" required></label>
       <label>選擇場次<select id="debitSession" required><option value="">請先選擇日期</option></select></label>
-      <p id="debitSessionStatus" role="status"></p></div>
+      <label id="debitProposedPriceRow" hidden>參考原價（由店家確認）<input id="debitProposedPrice" type="number" min="1" step="1" inputmode="numeric"></label><p id="debitSessionStatus" role="status"></p></div>
       <div id="manualDebitFields" class="hidden">
         <label>劇本名稱或消費項目<input id="debitItem" maxlength="160"></label>
         <label>開場日期與時間（台灣時間）<input id="debitSessionStart" type="datetime-local"></label>
         <label>消費原價<input id="debitOriginalPrice" type="number" min="1" step="1" inputmode="numeric"></label>
       </div>
+      <div id="employeePasswordPrompt" class="hidden">
+        <label>員工密碼<input id="employeePasswordInput" type="password" maxlength="128" autocomplete="off"></label>
+        <button type="button" id="verifyEmployeePassword">驗證員工密碼</button>
+      </div>
       <button type="button" class="gray" id="switchDebitMode">找不到場次？手動輸入</button>
+      <p id="debitPriceSummary" role="status"></p>
+      <div id="debitPaymentChoices" class="hidden">
+        <label>付款方式<select id="debitPaymentMode"><option value="">請選擇付款方式</option><option value="split">使用餘額並補差額</option><option value="direct">直接支付會員價</option><option value="topup">現場續儲後扣抵</option></select></label>
+        <label id="debitTopupRow" class="hidden">現場續儲金額<input id="debitTopupAmount" type="number" min="1" step="1" inputmode="numeric"></label>
+        <label>現場付款<select id="debitPaymentMethod"><option value="cash">現金</option></select></label>
+        <p id="debitTransferInfo" class="hidden"></p>
+      </div>
       <button type="submit" id="sendDebit">確認扣抵內容</button>
     </form>
     <div id="topupForm" class="hidden">
       <label>儲值金額<input id="topupAmount" type="number" min="1" step="1" inputmode="numeric"></label>
       <p id="topupPaymentText" style="white-space:pre-line"></p>
       <button type="button" class="gray hidden" id="copyTopupPayment">複製銀行代碼及帳號</button>
-      <label>匯款帳號末五碼（選填）<input id="topupSuffix" inputmode="numeric" maxlength="5"></label>
+      <label>付款方式<select id="topupMethod"><option value="cash">現金</option></select></label>
+      <label id="topupSuffixRow" class="hidden">匯款帳號末五碼（選填）<input id="topupSuffix" inputmode="numeric" maxlength="5"></label>
       <button id="sendTopup">送出儲值申請</button>
     </div>
   </section>
@@ -103,10 +116,25 @@
   function renderPayment(program) {
     const payment = program?.paymentInformation;
     byId('purchasePriceText').textContent = Number.isSafeInteger(program?.purchasePrice) ? `首次購卡 NT$ ${program.purchasePrice.toLocaleString('zh-TW')}` : '';
-    show(byId('purchasePayment'), Boolean(payment));
+    for (const id of ['purchaseMethod','topupMethod']) {
+      const select = byId(id), previous = select.value;
+      select.replaceChildren(new Option('現金','cash'));
+      if (payment?.visible) select.add(new Option('轉帳','transfer'));
+      select.value = payment?.visible && previous === 'transfer' ? 'transfer' : 'cash';
+    }
+    const updateMethod = () => {
+      const purchaseTransfer = byId('purchaseMethod').value === 'transfer';
+      const topupTransfer = byId('topupMethod').value === 'transfer';
+      show(byId('purchasePayment'), purchaseTransfer);
+      show(byId('topupPaymentText'), topupTransfer);
+      show(byId('copyTopupPayment'), topupTransfer);
+      show(byId('topupSuffixRow'), topupTransfer);
+    };
+    byId('purchaseMethod').onchange = updateMethod;
+    byId('topupMethod').onchange = updateMethod;
     byId('purchasePaymentText').textContent = payment ? [`${payment.bankName}（${payment.bankCode}）`, payment.accountNumber, payment.accountName, payment.instructions].filter(Boolean).join('\n') : '';
     byId('topupPaymentText').textContent = byId('purchasePaymentText').textContent || '請向店家確認付款方式。';
-    show(byId('copyTopupPayment'), Boolean(payment));
+    updateMethod();
     byId('copyPayment').onclick = async () => {
       if (!payment) return;
       try {
@@ -123,12 +151,13 @@
   async function submitTopup(card) {
     const control = byId('sendTopup'), amount = Number(byId('topupAmount').value);
     if (control.disabled) return;
-    const paymentSuffix = byId('topupSuffix').value.trim();
+    const paymentMethod = byId('topupMethod').value;
+    const paymentSuffix = paymentMethod === 'transfer' ? byId('topupSuffix').value.trim() : '';
     if (!Number.isSafeInteger(amount) || amount <= 0 || (paymentSuffix && !/^\d{5}$/.test(paymentSuffix))) {
       state.textContent = '請輸入整數金額，末五碼可留空。';
       return;
     }
-    const body = { action:'request_topup', cardId:card.cardId, amount, paymentSuffix };
+    const body = { action:'request_topup', cardId:card.cardId, amount, paymentSuffix, paymentMethod };
     const key = JSON.stringify(body);
     if (pendingTopup?.key !== key) pendingTopup = { key, operationId: op('topup') };
     control.disabled = true;
@@ -196,7 +225,13 @@
       values.className = 'transaction-amount';
       const debit = ['purchase_debit', 'topup_refund_debit'].includes(item.type);
       amount.className = debit ? 'negative' : 'positive';
-      amount.textContent = (debit ? '−' : '+') + formatMoney(item.amount);
+      amount.textContent = item.sessionPayment && item.amount === 0 ? '會員現付 ' + formatMoney(item.sessionPayment.onSite)
+        : (debit ? '−' : '+') + formatMoney(item.amount);
+      if (item.sessionPayment?.onSite && item.amount > 0) {
+        const onSite = document.createElement('small');
+        onSite.textContent = '現付 ' + formatMoney(item.sessionPayment.onSite);
+        values.append(onSite);
+      }
       values.append(amount);
       if (item.balanceAfter != null) {
         const remaining = document.createElement('small');
@@ -207,21 +242,82 @@
       target.append(row);
     }
   }
+  let debitCard, debitProgram;
   let manualDebit = false;
+  function renderDebitPayment() {
+    const session = debitSessions.get(byId('debitSession').value);
+    const price = manualDebit ? Number(byId("debitOriginalPrice").value) : session?.originalPrice;
+    const available = debitCard?.availableBalance ?? debitCard?.balance;
+    const rate = debitProgram?.discountBasisPoints;
+    const integerQuote = Number.isSafeInteger(price) && Number.isSafeInteger(rate) ? BigInt(price) * BigInt(rate) : null;
+    const due = integerQuote !== null && integerQuote % 10000n === 0n ? Number(integerQuote / 10000n) : null;
+    const insufficient = due !== null && available < due;
+    const mode = byId('debitPaymentMode');
+    show(byId('debitPaymentChoices'), insufficient);
+    mode.required = insufficient;
+    mode.options[1].disabled = available <= 0;
+    if (!insufficient || (mode.value === 'split' && available <= 0)) mode.value = '';
+    const topup = insufficient && mode.value === 'topup';
+    show(byId('debitTopupRow'), topup);
+    byId('debitTopupAmount').required = topup;
+    if (topup) byId('debitTopupAmount').min = String(due - available);
+    byId('debitPriceSummary').textContent = !manualDebit && due !== null
+      ? `原價 ${formatMoney(price)}｜會員價 ${formatMoney(due)}｜可用餘額 ${formatMoney(available)}` : '';
+    show(byId('debitTransferInfo'), insufficient && byId('debitPaymentMethod').value === 'transfer');
+  }
+  byId('debitOriginalPrice').oninput = renderDebitPayment;
+  byId('debitPaymentMode').onchange = renderDebitPayment;
+  byId('debitPaymentMethod').onchange = renderDebitPayment;
   function setDebitMode(manual) {
     manualDebit = manual;
+    if (!manual) employeePassword = "";
     show(byId('listedDebitFields'), !manual);
     show(byId('manualDebitFields'), manual);
     for (const id of ['debitDate', 'debitSession']) byId(id).required = !manual;
     for (const id of ['debitItem', 'debitSessionStart', 'debitOriginalPrice']) byId(id).required = manual;
+    updateDebitProposedPrice();
     byId('switchDebitMode').textContent = manual ? '返回選擇場次' : '找不到場次？手動輸入';
   }
-  byId('switchDebitMode').onclick = () => setDebitMode(!manualDebit);
+  let employeePassword = "";
+  byId('switchDebitMode').onclick = async () => {
+    if (manualDebit) { setDebitMode(false); return; }
+    const input = byId('employeePasswordPrompt');
+    show(input);
+    byId("employeePasswordInput").focus();
+  };
+  byId('verifyEmployeePassword').onclick = async () => {
+    const field = byId('employeePasswordInput'), control = byId('verifyEmployeePassword');
+    if (!field.value || control.disabled) return;
+    control.disabled = true;
+    try {
+      await api('POST', {action:'verify_manual_debit', employeePassword:field.value});
+      employeePassword = field.value;
+      show(byId('employeePasswordPrompt'), false);
+      setDebitMode(true);
+    } catch {
+      state.textContent = '無法驗證員工密碼。';
+    } finally {
+      field.value = '';
+      control.disabled = false;
+    }
+  };
   const debitSessions = new Map();
+  function updateDebitProposedPrice() {
+    const selected = debitSessions.get(byId('debitSession').value);
+    const showPrice = !!selected && selected.originalPrice == null;
+    byId('debitProposedPriceRow').hidden = !showPrice;
+    byId('debitProposedPrice').required = showPrice && !manualDebit;
+    renderDebitPayment();
+  }
+  byId('debitSession').onchange = () => {
+    byId('debitProposedPrice').value = '';
+    updateDebitProposedPrice();
+  };
   let debitDateVersion = 0;
   function resetDebitSessions(placeholder) {
     debitSessions.clear();
     byId('debitSession').replaceChildren(new Option(placeholder, ''));
+    byId('debitSession').onchange();
   }
   byId('debitDate').onchange = async () => {
     const date = byId('debitDate').value, version = ++debitDateVersion;
@@ -235,7 +331,7 @@
       resetDebitSessions(items.length ? '請選擇場次' : '這天沒有開放扣抵的場次');
       for (const session of items) {
         debitSessions.set(session.id, session);
-        byId('debitSession').add(new Option(`${session.time}｜${session.title}｜${formatMoney(session.originalPrice)}`, session.id));
+        byId('debitSession').add(new Option(`${session.time}｜${session.title}｜${session.originalPrice == null ? "待定價" : formatMoney(session.originalPrice)}`, session.id));
       }
     } catch {
       if (version !== debitDateVersion) return;
@@ -253,7 +349,9 @@
       startsAt: new Date(byId('debitSessionStart').value + '+08:00').toISOString()
     } : debitSessions.get(byId('debitSession').value);
     if (!session?.title) { state.textContent = '請選擇場次或輸入劇本名稱。'; return; }
-    const { title: note, originalPrice, startsAt: sessionStartsAt } = session;
+    const { title: note, startsAt: sessionStartsAt } = session;
+    const unpriced = session.originalPrice == null;
+    const originalPrice = unpriced ? Number(byId('debitProposedPrice').value) : session.originalPrice;
     const rate = program?.discountBasisPoints;
     if (!Number.isSafeInteger(originalPrice) || originalPrice <= 0 || !Number.isSafeInteger(rate)) {
       state.textContent = '請輸入有效的原價。';
@@ -261,13 +359,17 @@
     }
     const product = BigInt(originalPrice) * BigInt(rate);
     const amount = product % 10000n === 0n ? Number(product / 10000n) : null;
+    const available = card.availableBalance ?? card.balance;
+    const paymentMode = amount !== null && available < amount ? byId('debitPaymentMode').value : 'balance';
+    const topupAmount = paymentMode === 'topup' ? Number(byId('debitTopupAmount').value) : 0;
     const quote = amount === null ? '折後有小數，實扣金額由店家確認。' :
-      `實扣 NT$ ${amount}｜${amount > card.balance ? '目前餘額不足' : '預計剩餘 NT$ ' + (card.balance - amount)}`;
-    if (!confirm(`${note}｜開場 ${transactionDate.format(new Date(sessionStartsAt))}\n原價 NT$ ${originalPrice}｜會員優惠 ${rate / 1000} 折\n${quote}\n送出後由店家確認扣款。`)) return;
+      `實扣 NT$ ${amount}｜${paymentMode === 'split' ? '卡片待扣 ' + formatMoney(available) + '，現場補 ' + formatMoney(amount - available) : paymentMode === 'direct' ? '現場支付全額' : paymentMode === 'topup' ? '現場續儲 ' + formatMoney(topupAmount) : '預計剩餘 ' + formatMoney(available - amount)}`;
+    if (!confirm(`${note}｜開場 ${transactionDate.format(new Date(sessionStartsAt))}\n原價 NT$ ${originalPrice}｜會員優惠 ${rate / 1000} 折\n${unpriced ? "以上為參考原價，店家會確認實扣金額。" : quote}\n送出後由店家確認扣款。`)) return;
     const body = {action:'request_debit', cardId:card.cardId, ...(manualDebit
-      ? {note, originalPrice, sessionStartsAt}
-      : {sessionId:session.id, sessionDate:session.date, expectedPrice:originalPrice})};
-    const key = JSON.stringify(body);
+      ? {note, originalPrice, sessionStartsAt, employeePassword,
+        paymentMode, topupAmount, paymentMethod:byId('debitPaymentMethod').value}
+      : {sessionId:session.id, sessionDate:session.date, expectedPrice:session.originalPrice ?? null, paymentMode, topupAmount, paymentMethod:byId("debitPaymentMethod").value, ...(unpriced ? {originalPrice} : {})})};
+    const key = JSON.stringify({...body, employeePassword:undefined});
     if (pendingDebit?.key !== key) pendingDebit = { key, operationId: op('debit') };
     control.disabled = true;
     try {
@@ -277,13 +379,17 @@
       setDebitMode(false);
       resetDebitSessions('請先選擇日期');
       show(form,false);
-      state.textContent = '扣抵申請已送出，等待店家確認。';
+      await load();
+      state.textContent = '扣抵申請已送出，等待核對及店家核銷。';
     } catch (error) {
       state.textContent = error.message === 'stored_value_session_price_changed'
         ? '場次價格已更新，請重新選擇場次。'
         : error.message === 'stored_value_session_headcount_exceeded' ? '這場的扣抵名額已滿，請向店家確認。'
         : error.message === 'stored_value_session_card_already_requested' ? '你已為這場提出扣抵，可到申請進度查看。'
         : '扣抵申請未確認：' + error.message;
+      if (error.message === 'stored_value_manual_session_required') {
+        state.textContent = '請先由店家建立並指派對應的臨時場次，再輸入相同的劇本名稱與開場時間。';
+      }
       if (error.message === 'stored_value_session_price_changed') byId('debitDate').onchange();
     } finally {
       control.disabled = false;
@@ -329,7 +435,10 @@
       control.disabled = false;
     }
   };
-  async function load(){try{const data=await api('GET');renderProgram(data.program);renderPayment(data.program);show(byId('progressPanel'));refreshInbox();show(byId('loginButton'),false);if(data.state==='unbound'||data.state==='pending'){show(byId('memberOptions'),data.state==='unbound');show(claimPanel,false);show(applicationPanel,false);show(cardPanel,false);show(historyPanel,false);state.textContent=data.state==='pending'?'認領申請等待店家確認。':'請輸入店家提供的會員編號。';balance.textContent='尚未綁定';return}const card=data.card||{};show(byId('memberOptions'),false);show(claimPanel,false);show(applicationPanel,false);show(cardPanel,true);show(historyPanel,true);byId('memberName').textContent=card.holderName||'會員卡';balance.textContent='NT$ '+Number(card.balance||0).toLocaleString('zh-TW');byId('number').textContent=card.memberNumber||'';byId('activation').textContent=card.activationScheduledAt?new Date(card.activationScheduledAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'尚未設定';byId('payment').textContent=card.paymentStatus==='payment_confirmed'?'已確認收款':'尚未確認收款';state.textContent=card.effective?'會員卡已開通':'會員卡尚未生效';show(byId('openTopup'),card.paymentStatus==='payment_confirmed'&&!card.closedAt);byId('sendTopup').onclick=()=>submitTopup(card);byId('debitButton').disabled=!card.effective;byId('debitButton').onclick=()=>show(byId('debitForm'),byId('debitForm').classList.contains('hidden'));byId('debitForm').onsubmit=event=>{event.preventDefault();return requestDebit(card,data.program)};renderTransactions(Array.isArray(card.recentTransactions)?card.recentTransactions:[])}catch(error){if(error.status===401){state.textContent='請先使用 LINE 登入。';show(byId('loginButton'),true);return}state.textContent=error.message==='stored_value_disabled'?'會員卡功能目前尚未啟用。':'目前無法載入會員卡：'+error.message}}
+  async function load(){try{const data=await api('GET');renderProgram(data.program);renderPayment(data.program);show(byId('progressPanel'));refreshInbox();show(byId('loginButton'),false);if(data.state==='unbound'||data.state==='pending'){show(byId('memberOptions'),data.state==='unbound');show(claimPanel,false);show(applicationPanel,false);show(cardPanel,false);show(historyPanel,false);state.textContent=data.state==='pending'?'認領申請等待店家確認。':'請輸入店家提供的會員編號。';balance.textContent='尚未綁定';return}const card=data.card||{};debitCard=card;debitProgram=data.program;show(byId("switchDebitMode"),data.program?.manualDebitEnabled===true);const transfer=data.program?.paymentInformation;byId('debitPaymentMethod').replaceChildren(new Option('現金','cash'));if(transfer?.visible){byId('debitPaymentMethod').add(new Option('轉帳','transfer'));byId('debitTransferInfo').textContent=[transfer.bankName,transfer.bankCode,transfer.accountNumber,transfer.accountName].filter(Boolean).join('｜')}renderDebitPayment();show(byId('memberOptions'),false);show(claimPanel,false);show(applicationPanel,false);show(cardPanel,true);show(historyPanel,true);byId('memberName').textContent=card.holderName||'會員卡';balance.textContent='NT$ '+Number(card.availableBalance ?? card.balance ?? 0).toLocaleString('zh-TW');byId('number').textContent=card.memberNumber||'';byId('activation').textContent=card.activationScheduledAt?new Date(card.activationScheduledAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'尚未設定';byId('payment').textContent=card.paymentStatus==='payment_confirmed'?'已確認收款':'尚未確認收款';state.textContent=card.effective?'會員卡已開通':'會員卡尚未生效';show(byId('openTopup'),card.paymentStatus==='payment_confirmed'&&!card.closedAt);byId('sendTopup').onclick=()=>submitTopup(card);byId('debitButton').disabled=!card.effective;byId('debitButton').onclick=()=>{
+    const opening=byId('debitForm').classList.contains('hidden');show(byId('debitForm'),opening);
+    if(opening){byId('debitDate').value=new Date(Date.now()+8*3600000).toISOString().slice(0,10);byId('debitDate').onchange();}
+    };byId('debitForm').onsubmit=event=>{event.preventDefault();return requestDebit(card,data.program)};renderTransactions(Array.isArray(card.recentTransactions)?card.recentTransactions:[])}catch(error){if(error.status===401){state.textContent='請先使用 LINE 登入。';show(byId('loginButton'),true);return}state.textContent=error.message==='stored_value_disabled'?'會員卡功能目前尚未啟用。':'目前無法載入會員卡：'+error.message}}
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !byId('storedValueInbox').hidden) refreshInbox();
   });
@@ -353,6 +462,6 @@
     });
   });
   byId('loadMoreButton').onclick=()=>loadHistory(false).catch(error=>state.textContent='無法讀取明細：'+error.message);
-  byId('applicationButton').onclick=async()=>{try{await api('POST',{action:'request_purchase',name:byId('applicantName').value,contact:byId('applicantContact').value,note:byId('applicantNote').value,operationId:op('application')});state.textContent='購卡申請已送出，等待店家確認收款。';show(applicationPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};load();
+  byId('applicationButton').onclick=async()=>{try{await api('POST',{action:'request_purchase',paymentMethod:byId('purchaseMethod').value,name:byId('applicantName').value,contact:byId('applicantContact').value,note:byId('applicantNote').value,operationId:op('application')});state.textContent='購卡申請已送出，等待店家確認收款。';show(applicationPanel,false)}catch(error){state.textContent='無法送出：'+error.message}};load();
 })();
 </script></body></html>

@@ -5,7 +5,7 @@ const M = require("./model");
 function record({ studioId, operationId, type, amount, card, actorPersonId, now, originalPrice = null, workId = null, sessionId = null, sessionStartsAt = null, reversesTransactionId = null }) {
   const scope = M.studioId(studioId), rawOperationId = M.validateOperationId(operationId);
   if (!card || card.studioId !== scope || !card.cardId || !card.personId) M.fail("stored_value_card_invalid");
-  M.money(amount, { positive: type !== "legacy_opening_balance" });
+  M.money(amount, { positive: !["legacy_opening_balance", "purchase_debit"].includes(type) });
   const before = M.money(card.balance);
   return {
     id: M.transactionKey(scope, rawOperationId), operationId: rawOperationId, studioId: scope, cardId: card.cardId,

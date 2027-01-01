@@ -87,9 +87,10 @@ module.exports = async function storedValueMember(req, res) {
       if (link.status === "pending") return send(res, 200, { success: true, state: "pending", studioId, program: publicProgram });
       if (link.status !== "active") return send(res, 200, { success: true, state: "unbound", studioId, program: publicProgram });
       if (txt(query.type) === "debit_sessions") {
+        if (query.date !== M.taipeiDate(new Date().toISOString())) return send(res, 200, { success: true, items: [] });
         const snapshot = await db.doc(DebitSessions.dayPath(studioId, query.date)).get();
         const day = snapshot.data();
-        return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions.filter(item => item.originalPrice > 0 && item.status !== "cancelled") : [] });
+        return send(res, 200, { success: true, items: day?.studioId === studioId ? day.sessions.filter(item => item.status !== "cancelled" && item.debitOpen === true) : [] });
       }
       if (txt(query.type) === "transactions") {
         const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 25);
@@ -109,6 +110,20 @@ module.exports = async function storedValueMember(req, res) {
     if (req.method !== "POST") { res.setHeader("Allow", "GET, POST"); return send(res, 405, { success: false, error: "method_not_allowed" }); }
     Flags.requireMutations();
     const action = txt(body.action), adapter = createFirestoreAdapter(db), now = new Date().toISOString();
+    if (action === "verify_manual_debit") {
+      if (!lineUserId || !program.manualDebitEnabled) M.fail("stored_value_manual_access_denied");
+      await RateLimit.consumeClaimAttempt(db, {studioId, lineUserId: "manual:" + lineUserId, now});
+      await adapter.transact(tx => require("../services/stored-value/manual-debit").verify(tx, studioId, body.employeePassword));
+      return send(res, 200, {success:true});
+    }
+    if (action === "check_host_payment") {
+      const result = await DebitSessions.checkSessionPayment(adapter, studioId, { ...body, hostPersonId: await hostPersonId(), now });
+      return send(res, 200, { success: true, ...result });
+    }
+    if (action === "set_host_intake") {
+      const result = await DebitSessions.setSessionIntake(adapter, studioId, { ...body, hostPersonId: await hostPersonId(), now });
+      return send(res, 200, { success: true, ...result });
+    }
     if (action === "submit_host_settlement") {
       const result = await DebitSessions.submitSettlement(adapter, studioId, { ...body, hostPersonId: await hostPersonId(), now });
       return send(res, 200, { success: true, ...result });
@@ -122,9 +137,9 @@ module.exports = async function storedValueMember(req, res) {
     }
     if (action === "request_purchase") return send(res, 200, { success: true, studioId, ...await Requests.createMemberApplication(adapter, {
       studioId, lineUserId, operationId: body.operationId, now, name: body.name, contact: body.contact,
-      note: body.note, purchase: true, verifiedProfileId: session.data.provisional ? "" : session.data.profileId
+      note: body.note, paymentMethod:body.paymentMethod, purchase: true, verifiedProfileId: session.data.provisional ? "" : session.data.profileId
     }) });
-    if (action === "request_topup") return send(res, 200, { success: true, studioId, ...await Requests.createTopupRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, amount: body.amount, paymentSuffix: body.paymentSuffix }) });
+    if (action === "request_topup") return send(res, 200, { success: true, studioId, ...await Requests.createTopupRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, amount: body.amount, paymentSuffix: body.paymentSuffix, paymentMethod:body.paymentMethod }) });
     if (action === "claim") {
       const claimedName = txt(body.claimedName);
       if (!claimedName || claimedName.length > 80) M.fail("stored_value_applicant_name_invalid");
@@ -132,10 +147,12 @@ module.exports = async function storedValueMember(req, res) {
       return send(res, 200, { success: true, studioId, ...await Requests.createClaimRequest(adapter, { studioId, lineUserId, memberNumber: body.memberNumber, operationId: body.operationId, now, displayName: session.data.displayName, claimedName }) });
     }
     if (action === "request_debit" && !txt(body.sessionId)) {
+      if (typeof body.employeePassword !== "string" || !body.employeePassword) M.fail("stored_value_manual_access_denied");
+      await RateLimit.consumeClaimAttempt(db, {studioId, lineUserId: "manual:" + lineUserId, now});
       if (!txt(body.note) || body.originalPrice == null) M.fail("stored_value_consumption_item_required");
       M.isoDate(body.sessionStartsAt);
     }
-    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, sessionId: body.sessionId, sessionDate: body.sessionDate, expectedPrice: body.expectedPrice, note: body.note, originalPrice: body.originalPrice, sessionStartsAt: body.sessionStartsAt }) });
+    if (action === "request_debit") return send(res, 200, { success: true, studioId, ...await Requests.createDebitRequest(adapter, { studioId, cardId: body.cardId, lineUserId, operationId: body.operationId, now, sessionId: body.sessionId, sessionDate: body.sessionDate, expectedPrice: body.expectedPrice, requireOpen: true, paymentMode: body.paymentMode ?? "balance", manualPassword: !txt(body.sessionId) ? body.employeePassword : null, paymentMethod: body.paymentMethod, topupAmount: body.topupAmount, note: body.note, originalPrice: body.originalPrice, sessionStartsAt: body.sessionStartsAt }) });
     if (action === "member_application") return send(res, 200, { success: true, studioId, ...await Requests.createMemberApplication(adapter, { studioId, lineUserId, operationId: body.operationId, now, name: body.name, contact: body.contact, note: body.note }) });
     if (action === "rebind") {
       await RateLimit.consumeClaimAttempt(db, { studioId, lineUserId, now });

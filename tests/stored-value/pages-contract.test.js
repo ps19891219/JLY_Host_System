@@ -150,7 +150,7 @@ test("assigned host can submit calculated settlement but staff confirmation requ
   assert.equal(view.cardTotal, 1800);
   assert.equal(view.cardCount, 2);
   assert.equal(view.approvedCardCount, 0);
-  assert.equal(view.cards, undefined);
+  assert.equal(view.cards.length, 2);
   const payload = { date, sessionId, hostPersonId, cashReceived:3800, transferReceived:0, cashCount:4, transferCount:0, now };
   await assert.rejects(sessions.submitSettlement(db, studio, payload), /stored_value_settlement_difference_reason_required/);
   await sessions.submitSettlement(db, studio, { ...payload, adjustments:[{player:"第 4 位", amount:-200, reason:"補償"}] });
