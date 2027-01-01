@@ -114,6 +114,18 @@ module.exports = async function storedValueAdmin(req, res) {
       const after = txt(query.after), afterId = txt(query.afterId);
       if (after || afterId) { M.isoDate(after); if (!afterId) M.fail("stored_value_transaction_cursor_invalid"); history = history.startAfter(after, afterId); }
       const snap = await history.get(), items = snap.docs.map(doc => ({ id: doc.id, ...doc.data() })), last = items[items.length - 1];
+      const debits = items.filter(item => item.type === "purchase_debit");
+      if (debits.length) {
+        const refs = debits.map(item => db.collection("storedValueReversals")
+          .doc(M.auditKey("reversal-target", studioId, item.operationId)));
+        const reversals = await db.getAll(...refs);
+        const byId = new Map(reversals.map(doc => [doc.id, doc]));
+        debits.forEach((item, index) => {
+          const reversal = byId.get(refs[index].id);
+          const refunded = reversal?.exists ? (reversal.data().refundedAmount ?? item.amount) : 0;
+          item.refundableAmount = Math.max(0, item.amount - refunded);
+        });
+      }
       if (!cardId && items.length) {
         const ids = [...new Set(items.map(item => item.cardId).filter(Boolean))];
         const cards = ids.length ? await db.getAll(...ids.map(id => db.collection("storedValueAdminViews").doc(id))) : [];

@@ -418,6 +418,7 @@
     const { quote } = await request(adminUrl("refund_quote", { cardId, transactionId }));
     if (!isCurrent()) return;
     if (quote.remaining <= 0) {
+      if (byId("operationTitle").textContent === operationTitles.transactionId) openMemberOperation("transactionId");
       out.textContent = "這筆消費已全額退回會員卡，請選擇其他扣款。";
       return;
     }
@@ -482,7 +483,8 @@
         cursor = data.next;
         for (const item of data.items) {
           const debit = item.type === "purchase_debit";
-          if (refundOnly && !debit) continue;
+          const refundable = debit && item.refundableAmount > 0;
+          if (refundOnly && !refundable) continue;
           if (dateFilter && !debit && item.type !== "purchase_reversal_credit") continue;
           const line = document.createElement("div");
           const label = transactionNames[item.type] || "交易";
@@ -490,14 +492,15 @@
           const itemText = item.workId ? `｜${item.workId}` : "";
           const before = item.balanceBefore == null ? "" : `｜原餘額 NT$ ${item.balanceBefore}`;
           line.textContent = refundOnly
-            ? `${date}｜${item.workId || "消費扣款"}｜實扣 NT$ ${Number(item.amount).toLocaleString("zh-TW")}`
+            ? `${date}｜${item.workId || "消費扣款"}｜實扣 NT$ ${Number(item.amount).toLocaleString("zh-TW")}｜可退 NT$ ${Number(item.refundableAmount).toLocaleString("zh-TW")}`
             : `${date}｜${label}${itemText}｜NT$ ${item.amount}${before}｜餘額 NT$ ${item.balanceAfter}｜操作 ${item.actorPersonId || "—"}`;
           if (!cardId) {
             const identity = document.createElement("strong");
             identity.textContent = [item.holderName, item.memberNumber].filter(Boolean).join("｜") || "會員資料已無法取得";
             line.prepend(identity, document.createElement("br"));
           }
-          if (debit) line.append(button("選擇這筆扣款", async () => {
+          if (debit && !refundable) line.append(document.createTextNode("｜已全額退款"));
+          if (refundable) line.append(button("選擇這筆扣款", async () => {
             try {
               if (!cardId) {
                 const { card } = await request(adminUrl("card", { cardId: item.cardId }));
@@ -512,7 +515,7 @@
           details.append(line);
         }
         status.textContent = details.childElementCount ? "" : refundOnly
-          ? (cursor ? "這一頁沒有消費扣款，可繼續載入。" : "沒有消費扣款紀錄。")
+          ? (cursor ? "這一頁沒有可退款的扣款，可繼續載入。" : "沒有可退款的扣款。")
           : dateFilter ? (cursor ? "這一頁沒有扣款或退款，可繼續載入。" : "沒有扣款或退款紀錄。") : "沒有交易紀錄。";
         more.hidden = !cursor;
         more.textContent = "載入更多";

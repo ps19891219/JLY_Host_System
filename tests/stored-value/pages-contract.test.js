@@ -49,9 +49,11 @@ test("staff opens a paginated member list and selects the original debit for ref
   assert.match(page, /openPanel\(memberSearch, title\);\s*if \(!hasSearched\)[\s\S]*?loadCards\(\)/);
   assert.match(page, /content\.replaceChildren\(out, panel\)/);
   assert.match(page, /id="transactionId" type="hidden"/);
-  assert.match(page, /refundOnly && !debit/);
+  assert.match(page, /refundOnly && !refundable/);
   assert.match(page, /chooseRefund\(item\.cardId, item\.operationId/);
   assert.match(page, /quote\.remaining <= 0/);
+  assert.match(page, /item\.refundableAmount > 0/);
+  assert.match(page, /if \(refundable\) line\.append/);
 });
 
 test("staff opens Studio-wide history by default and can filter to one member", () => {
