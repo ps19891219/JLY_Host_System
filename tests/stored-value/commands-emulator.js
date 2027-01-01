@@ -570,5 +570,7 @@ test("store can import unpriced sessions, confirm an overnight overlap, update p
   await sessions.updateSessions(adapter, STUDIO_ID, { rows, cancel: true, actor, now });
   saved = (await readDay(second.date)).sessions[0];
   assert.equal(saved.status, "cancelled");
+  await assert.rejects(sessions.assignSessions(adapter, STUDIO_ID, {rows, hostPersonId:"test-host", actor, now}),
+    /stored_value_session_cancelled/);
   assert.equal(saved.originalPrice, 1200);
 });

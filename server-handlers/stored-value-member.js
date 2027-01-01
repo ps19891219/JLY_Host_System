@@ -48,8 +48,13 @@ module.exports = async function storedValueMember(req, res) {
     if (req.method === "GET") {
       if (txt(query.type) === "host_sessions") {
         const personId = await hostPersonId();
-        const day = (await db.doc(DebitSessions.hostDayPath(studioId, txt(query.date), personId)).get()).data();
-        return send(res, 200, { success: true, items: day?.studioId === studioId && day.hostPersonId === personId ? day.items : [] });
+        const date = txt(query.date);
+        const [assignedSnap, scheduleSnap] = await db.getAll(
+          db.doc(DebitSessions.hostDayPath(studioId, date, personId)), db.doc(DebitSessions.dayPath(studioId, date)));
+        const assigned = assignedSnap.data(), schedule = scheduleSnap.data();
+        const ids = new Set(assigned?.studioId === studioId && assigned.hostPersonId === personId ? assigned.items.map(item => item.id) : []);
+        const items = schedule?.studioId === studioId ? schedule.sessions.filter(item => ids.has(item.id) && item.status !== "cancelled") : [];
+        return send(res, 200, { success: true, items });
       }
       if (txt(query.type) === "host_settlement") {
         const view = await DebitSessions.settlementView(createFirestoreAdapter(db), studioId, txt(query.date), txt(query.sessionId), await hostPersonId());

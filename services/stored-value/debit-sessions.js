@@ -93,7 +93,12 @@ async function importSessions(db, studioId, rows, actor, now, hostPersonId = nul
       }
       if (conflicts.length) return { conflicts };
     }
-    const assignments = hostPersonId ? await prepareAssignments(tx, studioId, configured, hostPersonId, actor, now) : [];
+    const priorById = new Map(existing.flatMap(day => (day?.sessions || []).map(item => [item.id, item])));
+    const assignable = configured.filter(({session}) => {
+      const prior = priorById.get(session.id);
+      return prior?.status !== "cancelled" && !prior?.titleEditedAt;
+    });
+    const assignments = hostPersonId ? await prepareAssignments(tx, studioId, assignable, hostPersonId, actor, now) : [];
     if (assignments.length + days.size > 499) M.fail("stored_value_session_import_limit");
     let index = 0;
     for (const [key, imported] of days) {
@@ -180,6 +185,7 @@ function hostDayPath(studioId, date, hostPersonId) {
 async function prepareAssignments(tx, studioId, configured, hostPersonId, actor, now) {
   const hostDays = new Map(), writes = [];
   for (const { session, settlement } of configured) {
+    if (session.status === "cancelled") M.fail("stored_value_session_cancelled");
     if (settlement?.report?.status) M.fail("stored_value_session_already_submitted");
     if (settlement?.debitOpen === true) M.fail("stored_value_session_close_intake_required");
     if (settlement && settlement.studioId !== studioId) M.fail("stored_value_scope_invalid");
@@ -261,7 +267,8 @@ async function loadSettlement(tx, studioId, date, sessionId, hostPersonId = null
 }
 
 async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, open, now }) {
-  if (typeof open !== "boolean" || (open && date !== M.taipeiDate(now))) M.fail("stored_value_session_intake_invalid");
+  if (typeof open !== "boolean") M.fail("stored_value_session_intake_invalid");
+  if (open && date !== M.taipeiDate(now)) M.fail("stored_value_session_intake_not_today");
   return db.transact(async tx => {
     const dayKey = dayPath(studioId, date);
     const key = settlementPath(studioId, sessionId);
@@ -269,9 +276,10 @@ async function setSessionIntake(db, studioId, { date, sessionId, hostPersonId, o
     const session = day?.studioId === studioId && day.sessions.find(item => item.id === sessionId);
     if (settlement?.studioId !== studioId || settlement.hostPersonId !== hostPersonId ||
         settlement.date !== date) M.fail("stored_value_host_access_denied");
-    if (!session || session.status === "cancelled" || !(session.originalPrice > 0) || settlement.report?.status) {
-      M.fail("stored_value_session_intake_invalid");
-    }
+    if (!session) M.fail("stored_value_session_missing");
+    if (session.status === "cancelled") M.fail("stored_value_session_cancelled");
+    if (settlement.report?.status) M.fail("stored_value_session_already_submitted");
+    if (open && !(session.originalPrice > 0)) M.fail("stored_value_session_intake_unpriced");
     tx.set(dayKey, { ...day, sessions: day.sessions.map(item => item.id === sessionId ? { ...item, debitOpen: open } : item) });
     tx.set(key, { ...settlement, debitOpen: open, intakeUpdatedAt: now });
     return { open };

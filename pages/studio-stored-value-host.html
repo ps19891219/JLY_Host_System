@@ -149,21 +149,41 @@
         }
         hostSummary.append(row);
       }
+      if (view.session.status === 'cancelled') {
+        hostSummary.append(document.createTextNode('此場次已取消，請另選一個有效場次。'));
+        return;
+      }
       if (!view.report) {
+        const intakeStatus = document.createElement('p');
+        intakeStatus.setAttribute('role', 'status');
         const intake = document.createElement('button');
         intake.type = 'button';
         intake.textContent = view.debitOpen ? '關閉扣抵' : '開放扣抵';
+        if (!view.debitOpen && selection.date !== new Date(Date.now() + 8 * 3600000).toISOString().slice(0,10)) {
+          intake.disabled = true;
+          intakeStatus.textContent = '只能開放台灣時間當日的場次。';
+        } else if (!view.debitOpen && !(view.session.originalPrice > 0)) {
+          intake.disabled = true;
+          intakeStatus.textContent = '請先由店家設定場次原價。';
+        }
         intake.onclick = async () => {
           intake.disabled = true;
           try {
             await api('POST', {action:'set_host_intake', ...selection, open:!view.debitOpen});
             if (JSON.stringify(selection) === JSON.stringify(hostSelection())) await hostSession.onchange();
-          } catch {
+          } catch (error) {
             intake.disabled = false;
-            hostSummary.append(document.createTextNode('無法更新扣抵狀態，請確認場次日期及原價。'));
+            const messages = {
+              stored_value_session_cancelled:'此場次已取消，請另選有效場次。',
+              stored_value_session_intake_not_today:'只能開放台灣時間當日的場次。',
+              stored_value_session_intake_unpriced:'請先由店家設定場次原價。',
+              stored_value_session_already_submitted:'此場次已送出結算。',
+              stored_value_host_access_denied:'請以此場次的當班主持人帳號登入。'
+            };
+            intakeStatus.textContent = messages[error.message] || '暫時無法更新扣抵狀態，請重新載入場次。';
           }
         };
-        hostSummary.append(intake);
+        hostSummary.append(intake, intakeStatus);
         hostForm.reset();
         byId('hostCashCount').value = view.otherCount;
         const cash = view.cards.reduce((sum, card) => sum + (card.payment?.method === 'cash' ? card.payment.onSite + card.payment.topup : 0), 0);
