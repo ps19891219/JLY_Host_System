@@ -726,7 +726,7 @@
       const lines = [
         `共 ${view.headcount} 位｜每人原價 ${settlementMoney(view.session.originalPrice)}`,
         `現金／轉帳原應收：${view.otherCount} 位，${settlementMoney(view.otherExpected)}`,
-        `會員卡合計：${view.cardTotal == null ? "有金額待核對" : settlementMoney(view.cardTotal)}`
+        `使用會員卡：${view.cardCount} 位｜${view.cardTotal == null ? "有金額待核對" : settlementMoney(view.cardTotal)}`
       ];
       if (report) {
         lines.push(`現金實收：${report.cashCount} 位，${settlementMoney(report.cashReceived)}`,

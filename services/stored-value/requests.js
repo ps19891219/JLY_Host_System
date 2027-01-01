@@ -80,6 +80,13 @@ async function createDebitRequest(db, { studioId, cardId, lineUserId, operationI
         const prior = await tx.get(path("storedValueDebitRequests", priorId));
         if (prior && ["pending", "approved"].includes(prior.status)) M.fail("stored_value_session_card_already_requested");
       }
+      const activeIds = Object.entries(settlement?.requestByCard || {}).filter(([id]) => id !== cardId);
+      if (settlement?.headcount && activeIds.length >= settlement.headcount) {
+        const claims = await Promise.all(activeIds.map(([, id]) => tx.get(path("storedValueDebitRequests", id))));
+        if (claims.filter(claim => claim && ["pending", "approved"].includes(claim.status)).length >= settlement.headcount) {
+          M.fail("stored_value_session_headcount_exceeded");
+        }
+      }
       if (session.originalPrice !== expectedPrice || (settlement?.configuredPrice != null && settlement.configuredPrice !== expectedPrice)) M.fail("stored_value_session_price_changed");
       note = session.title;
       originalPrice = session.originalPrice;

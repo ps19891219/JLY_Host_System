@@ -133,8 +133,10 @@ function summarizeSettlement(current, rows) {
 function settlementView(db, studioId, date, sessionId, hostPersonId = null) {
   return db.transact(async tx => {
     const { session, current, rows } = await loadSettlement(tx, studioId, date, sessionId, hostPersonId);
-    return { session, headcount: current.headcount, report: current.report || null,
-      ...summarizeSettlement(current, rows) };
+    const { cards, ...totals } = summarizeSettlement(current, rows);
+    return { session, headcount: current.headcount, report: current.report || null, ...totals,
+      cardCount: cards.length, approvedCardCount: cards.filter(card => card.status === "approved").length,
+      ...(hostPersonId === null ? { cards } : {}) };
   });
 }
 

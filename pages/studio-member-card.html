@@ -297,7 +297,10 @@
       state.textContent = '扣抵申請已送出，等待店家確認。';
     } catch (error) {
       state.textContent = error.message === 'stored_value_session_price_changed'
-        ? '場次價格已更新，請重新選擇場次。' : '扣抵申請未確認：' + error.message;
+        ? '場次價格已更新，請重新選擇場次。'
+        : error.message === 'stored_value_session_headcount_exceeded' ? '這場的扣抵名額已滿，請向店家確認。'
+        : error.message === 'stored_value_session_card_already_requested' ? '你已為這場提出扣抵，可到申請進度查看。'
+        : '扣抵申請未確認：' + error.message;
       if (error.message === 'stored_value_session_price_changed') byId('debitDate').onchange();
     } finally {
       control.disabled = false;
@@ -383,9 +386,9 @@
       hostSummary.replaceChildren();
       const summary = [
         `${view.session.time}｜${view.session.title}｜${view.headcount} 位`,
-        `現金／轉帳原應收：${view.otherCount} 位，${formatMoney(view.otherExpected)}`,
-        `會員卡合計：${view.cardTotal == null ? '有金額待店家核對' : formatMoney(view.cardTotal)}`,
-        ...view.cards.map(card => `${card.holderName}｜${card.memberNumber}｜${card.amount == null ? '金額待核對' : formatMoney(card.amount)}｜${card.status === 'approved' ? '已扣款' : '待店家扣款'}`)
+        `使用會員卡：${view.cardCount} 位｜${view.cardTotal == null ? '有金額待店家核對' : formatMoney(view.cardTotal)}`,
+        `已扣款 ${view.approvedCardCount} 位｜待店家扣款 ${view.cardCount - view.approvedCardCount} 位`,
+        `剩餘現金／轉帳：${view.otherCount} 位｜應收 ${formatMoney(view.otherExpected)}`
       ];
       if (view.report) summary.push(
         `現金實收 ${formatMoney(view.report.cashReceived)}｜轉帳實收 ${formatMoney(view.report.transferReceived)}`,
