@@ -44,3 +44,12 @@ test("staff direct link offers LINE login and returns to the same Studio ledger"
   assert.match(page, /JLYLineLogin\.start\(\{ returnPath: "\/pages\/studio-stored-value\.html\?studio=" \+ encodeURIComponent\(studioId\)/);
   assert.match(page, /loadProgram\(\)\.then\(allowed => \{\s*if \(allowed\) return Promise\.all/);
 });
+test("staff opens a paginated member list and selects the original debit for refunds", () => {
+  const page = read("pages/studio-stored-value.html");
+  assert.match(page, /openPanel\(memberSearch, title\);\s*if \(!hasSearched\)[\s\S]*?loadCards\(\)/);
+  assert.match(page, /content\.replaceChildren\(out, panel\)/);
+  assert.match(page, /id="transactionId" type="hidden"/);
+  assert.match(page, /refundOnly && !debit/);
+  assert.match(page, /chooseRefund\(cardId, item\.operationId/);
+  assert.match(page, /quote\.remaining <= 0/);
+});

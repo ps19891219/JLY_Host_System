@@ -50,6 +50,8 @@
     input,select,textarea{font-size:16px;min-width:0;max-width:100%}
     .search-line input{flex:1 1 0}
     #result,.cards,.transaction-details{overflow-wrap:anywhere;min-width:0}
+    #result.success{background:#eaf7ee;color:#15532d;border:1px solid #acd8b9;border-radius:12px;padding:12px;font-weight:700}
+    #operationMember,#selectedMember{background:#f2f2f2;border-radius:12px;padding:12px;font-weight:700;overflow-wrap:anywhere}
     #result:empty{display:none}
     .search-line button{width:auto;background:#151515;white-space:nowrap}
   </style>
@@ -126,7 +128,7 @@
   <section class="panel"><h2>會員卡狀態</h2><div class="grid"><input id="statusCardId" placeholder="Card ID"><select id="cardStatusAction"><option value="suspend">暫停使用</option><option value="resume">恢復使用</option><option value="close">永久關閉</option></select><input id="statusReason" placeholder="異動原因（必填）"></div><p class="muted">停用卡片不可扣款；恢復後仍須符合已收款及啟用時間。永久關閉不可恢復，帳本與交易紀錄保留。</p><button id="updateCardStatus" class="danger">確認狀態異動</button></section>
   <section class="panel"><h2>入帳／續儲／舊卡補登</h2><div class="grid"><input id="creditCardId" placeholder="Card ID"><select id="creditType"><option value="initial_credit">首次入帳</option><option value="topup_credit">續儲</option><option value="legacy_opening_balance">舊卡期初餘額</option></select><input id="creditAmount" type="number" step="1" placeholder="整數元"><input id="reference" placeholder="收款參考"></div><button id="credit">確認入帳</button></section>
   <section class="panel"><h2>店員直接扣款</h2><div class="grid"><input id="debitCardId" placeholder="Card ID"><input id="originalPrice" type="number" min="1" step="1" placeholder="原價"><input id="debitAmount" type="number" min="1" step="1" placeholder="實際扣款金額"><input id="item" placeholder="消費項目／劇本"></div><p id="discountPreview" class="muted" role="status"></p><button id="debit">確認扣款</button></section>
-  <section class="panel"><h2>消費退款</h2><div class="grid"><input id="reverseCardId" placeholder="卡片 ID"><input id="transactionId" placeholder="原扣款交易編號"><input id="reverseAmount" type="number" min="1" step="1" placeholder="退款金額（留空退剩餘全額）"><input id="reverseReason" placeholder="退款原因（選填）"></div><p id="refundPreview" class="muted" role="status"></p><button id="reverse">確認退回會員卡</button></section>
+  <section class="panel"><h2>消費退款</h2><div class="grid"><input id="reverseCardId" placeholder="卡片 ID"><input id="transactionId" type="hidden"><input id="reverseAmount" type="number" min="1" step="1" placeholder="退款金額（留空退剩餘全額）"><input id="reverseReason" placeholder="退款原因（選填）"></div><p id="refundSelection"></p><p id="refundPreview" class="muted" role="status"></p><button id="backToRefundList" type="button" class="gray">選擇其他扣款</button><button id="reverse" disabled>確認退回會員卡</button></section>
   <details class="panel"><summary>進階：儲值款退現</summary><div class="grid"><input id="refundCardId" placeholder="Card ID"><input id="topupTransactionId" placeholder="原續儲 Operation ID"><input id="refundReason" placeholder="退款原因"></div><button id="refundTopup" class="danger">建立退款扣項</button></details>
   <section class="panel"><h2>每日對帳</h2><input id="dailyDate" type="date"><button id="loadDaily" class="gray">查詢</button><div id="daily" class="summary"></div></section>
   <button id="backToStudio" class="gray">返回工作室</button>
@@ -168,7 +170,8 @@
     if (activePanel && activePanel !== panel) parkPanel();
     activePanel = panel;
     out.textContent = "";
-    content.append(panel, out);
+    out.classList.remove("success");
+    content.replaceChildren(out, panel);
     byId("operationTitle").textContent = title;
     const identity = byId("operationMember");
     identity.hidden = !member;
@@ -193,6 +196,11 @@
     nextMemberOperation = target;
     const title = target ? operationTitles[target] + "｜選擇會員" : "會員查詢";
     openPanel(memberSearch, title);
+    if (!hasSearched) {
+      hasSearched = true;
+      byId("cardList").textContent = "讀取會員中…";
+      loadCards();
+    }
   }
   byId("findAnotherMember").onclick = () => byId("refreshCards").click();
   byId("staffPermissionsLink").href = "studio-staff.html?" + new URLSearchParams({ studio: studioId });
@@ -275,7 +283,9 @@
     const changed = selectedCard?.cardId !== card.cardId;
     selectedCard = card;
     for (const id of cardFields) byId(id).value = card.cardId;
-    byId("selectedMember").textContent = `已選擇 ${card.holderName || card.memberNumber}｜${card.memberNumber}`;
+    const identity = `${card.holderName || "會員"}｜編號 ${card.memberNumber}｜餘額 NT$ ${Number(card.balance).toLocaleString("zh-TW")}`;
+    byId("selectedMember").textContent = identity;
+    if (!byId("operationMember").hidden) byId("operationMember").textContent = identity;
     if (changed) clearMemberInputs();
     updateDiscountPreview();
   }
@@ -293,14 +303,13 @@
       findMember(target);
       return;
     }
-    if (target === "history") {
+    if (target === "history" || target === "transactionId") {
+      const refundOnly = target === "transactionId";
       const panel = byId("historyPanel");
       panel.textContent = "讀取中…";
-      openPanel(panel, operationTitles.history, { member: true });
+      openPanel(panel, operationTitles[target], { member: true });
       const cardId = selectedCard.cardId;
-      loadCardTransactions(cardId, panel).catch(error => {
-        if (activePanel === panel && selectedCard?.cardId === cardId) panel.textContent = "讀取交易失敗：" + error.message;
-      });
+      loadCardTransactions(cardId, panel, refundOnly);
       return;
     }
     const field = byId(target);
@@ -379,10 +388,15 @@
     initial_credit: "首次購卡", topup_credit: "會員儲值", purchase_debit: "消費扣款",
     purchase_reversal_credit: "消費退款", legacy_opening_balance: "舊卡補登", topup_refund_debit: "儲值款退現"
   };
-  async function chooseRefund(cardId, transactionId) {
+  async function chooseRefund(cardId, transactionId, description, isCurrent) {
     const { quote } = await request(adminUrl("refund_quote", { cardId, transactionId }));
-    if (activePanel !== byId("historyPanel") || selectedCard?.cardId !== cardId) return;
-    openMemberOperation("transactionId");
+    if (!isCurrent()) return;
+    if (quote.remaining <= 0) {
+      out.textContent = "這筆消費已全額退回會員卡，請選擇其他扣款。";
+      return;
+    }
+    openPanel(byId("reverseCardId").closest(".panel"), "確認退款", { member: true });
+    byId("refundSelection").textContent = description;
     byId("reverseCardId").value = cardId;
     byId("transactionId").value = transactionId;
     byId("reverseAmount").value = "";
@@ -391,6 +405,7 @@
     byId("reverseAmount").scrollIntoView({ block: "nearest" });
   }
   function updateRefundPreview() {
+    byId("reverse").disabled = true;
     const raw = byId("reverseAmount").value;
     const target = byId("refundPreview");
     if (!refundQuote || refundQuote.cardId !== byId("reverseCardId").value ||
@@ -401,29 +416,56 @@
     const { originalAmount, refunded, remaining, balance } = refundQuote;
     const amount = raw === "" ? remaining : Number(raw);
     const valid = Number.isSafeInteger(amount) && amount > 0 && amount <= remaining;
+    byId("reverse").disabled = !valid;
     target.textContent = `原扣款 NT$ ${originalAmount}｜已退 NT$ ${refunded}｜可退 NT$ ${remaining}`
       + (valid ? `｜退款後餘額 NT$ ${balance + amount}` : "｜目前金額不可退款");
   }
   for (const field of ["reverseCardId", "transactionId", "reverseAmount"]) byId(field).oninput = updateRefundPreview;
-  async function loadCardTransactions(cardId, row) {
-    const data = await request(adminUrl("transactions", { limit: "25", cardId }));
-    if (activePanel !== row || selectedCard?.cardId !== cardId) return;
+  byId("backToRefundList").onclick = () => openMemberOperation("transactionId");
+  async function loadCardTransactions(cardId, panel, refundOnly) {
     const details = document.createElement("div");
-    details.className = "transaction-details muted";
-    if (!data.items.length) details.textContent = "沒有交易紀錄";
-    for (const item of data.items) {
-      const line = document.createElement("div");
-      const label = transactionNames[item.type] || "交易";
-      const date = new Date(item.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
-      const itemText = item.workId ? `｜${item.workId}` : "";
-      const before = item.balanceBefore == null ? "" : `｜原餘額 NT$ ${item.balanceBefore}`;
-      line.textContent = `${date}｜${label}${itemText}｜NT$ ${item.amount}${before}｜餘額 NT$ ${item.balanceAfter}｜操作 ${item.actorPersonId || "—"}`;
-      if (item.type === "purchase_debit") {
-        line.append(button("這筆消費要退款", () => chooseRefund(cardId, item.operationId).catch(error => out.textContent = "讀取退款金額失敗：" + error.message), "gray"));
+    details.className = "transaction-details";
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    const more = button("載入更多", () => loadPage(), "gray");
+    panel.replaceChildren(details, status, more);
+    let cursor = null;
+    const isCurrent = () => activePanel === panel && selectedCard?.cardId === cardId && details.parentElement === panel;
+    async function loadPage() {
+      more.hidden = true;
+      status.textContent = "讀取中…";
+      try {
+        const data = await request(adminUrl("transactions", { limit: "25", cardId, ...cursor }));
+        if (!isCurrent()) return;
+        cursor = data.next;
+        for (const item of data.items) {
+          const debit = item.type === "purchase_debit";
+          if (refundOnly && !debit) continue;
+          const line = document.createElement("div");
+          const label = transactionNames[item.type] || "交易";
+          const date = new Date(item.createdAt).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
+          const itemText = item.workId ? `｜${item.workId}` : "";
+          const before = item.balanceBefore == null ? "" : `｜原餘額 NT$ ${item.balanceBefore}`;
+          line.textContent = refundOnly
+            ? `${date}｜${item.workId || "消費扣款"}｜實扣 NT$ ${Number(item.amount).toLocaleString("zh-TW")}`
+            : `${date}｜${label}${itemText}｜NT$ ${item.amount}${before}｜餘額 NT$ ${item.balanceAfter}｜操作 ${item.actorPersonId || "—"}`;
+          if (debit) line.append(button("選擇這筆扣款", () => chooseRefund(cardId, item.operationId, `${date}｜${item.workId || "消費扣款"}`, isCurrent)
+            .catch(error => { if (isCurrent()) out.textContent = "讀取退款金額失敗：" + error.message; }), "gray"));
+          details.append(line);
+        }
+        status.textContent = details.childElementCount ? "" : refundOnly
+          ? (cursor ? "這一頁沒有消費扣款，可繼續載入。" : "沒有消費扣款紀錄。")
+          : "沒有交易紀錄。";
+        more.hidden = !cursor;
+        more.textContent = "載入更多";
+      } catch (error) {
+        if (!isCurrent()) return;
+        status.textContent = "讀取交易失敗：" + error.message;
+        more.textContent = "重試";
+        more.hidden = false;
       }
-      details.append(line);
     }
-    row.replaceChildren(details);
+    await loadPage();
   }
   async function reviewPurchase(action, detail) {
     const entered = detail.verifiedProfileId || prompt(`核對 ${detail.name} 的資料後，輸入既有會員 Person ID。確定是全新會員可留空。`);
@@ -636,8 +678,11 @@
       out.textContent = "請選擇會員卡並輸入大於零的整數金額。";
       return;
     }
+    const operationPanel = activePanel;
     const verb = body.action === "debit" ? "扣款" : "入帳";
     if (!confirm(`確認${verb} NT$ ${body.amount.toLocaleString("zh-TW")}？`)) return;
+    out.classList.remove("success");
+    out.textContent = `正在${verb}…`;
     const key = JSON.stringify(body);
     const operationId = pendingOperations.get(key) || op(body.action);
     pendingOperations.set(key, operationId);
@@ -647,7 +692,19 @@
     try {
       const data = await send({ ...body, operationId });
       pendingOperations.delete(key);
-      out.textContent = `${verb}完成，餘額 NT$ ${Number(data.result.balance).toLocaleString("zh-TW")}。`;
+      const balance = Number(data.result.balance);
+      if (selectedCard?.cardId === body.cardId) {
+        cardBalances.set(body.cardId, balance);
+        selectCard({ ...selectedCard, balance });
+        if (body.action === "debit") {
+          for (const id of ["originalPrice", "debitAmount", "item"]) byId(id).value = "";
+          updateDiscountPreview();
+        }
+      }
+      if (activePanel !== operationPanel) return;
+      out.textContent = `${verb}完成｜金額 NT$ ${body.amount.toLocaleString("zh-TW")}｜目前餘額 NT$ ${balance.toLocaleString("zh-TW")}`;
+      out.classList.add("success");
+      out.scrollIntoView({ block: "nearest" });
     } catch (error) {
       out.textContent = `${verb}未確認：${error.message}。可用相同資料重試。`;
     } finally {
@@ -694,6 +751,7 @@
   let pendingRefund;
   byId("reverse").onclick = async () => {
     if (moneyInFlight) return;
+    if (!refundQuote) return;
     const rawAmount = byId("reverseAmount").value;
     const amount = rawAmount === "" ? null : Number(rawAmount);
     const body = {
@@ -717,12 +775,13 @@
       const data = await send({ ...body, operationId: pendingRefund.operationId });
       pendingRefund = null;
       refundQuote = null;
-      byId("refundPreview").textContent = "可從交易明細重新查看剩餘可退款金額。";
+      byId("transactionId").value = "";
+      byId("refundPreview").textContent = "選擇其他扣款可查看最新可退款金額。";
       out.textContent = `退款完成，餘額 NT$ ${Number(data.result.balance).toLocaleString("zh-TW")}。`;
     } catch (error) {
       out.textContent = error.message === "stored_value_refund_exceeds_remaining" ? "退款金額超過這筆消費尚可退款的金額。" : "退款未確認：" + error.message;
     } finally {
-      control.disabled = false;
+      control.disabled = !refundQuote;
       moneyInFlight = false;
     }
   };
