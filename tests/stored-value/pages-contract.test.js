@@ -205,3 +205,59 @@ test("settlement loads multiple dates and keeps each selected session's own date
   assert.match(page, /date: settlementSession\.selectedOptions\[0\]\?\.dataset\.date/);
   assert.match(page, /showExistingSessionsForAssignment\(loadedSettlementSessions\)/);
 });
+
+test("staff navigation keeps batch scene management out of settings and advanced settlement independently gated", () => {
+  const page = read("pages/studio-stored-value.html");
+  const scene = page.slice(page.indexOf('<section id="settlementPanel"'), page.indexOf('<section id="settingsPanel"'));
+  const settings = page.slice(page.indexOf('<section id="settingsPanel"'), page.indexOf('<section class="panel"><h2>', page.indexOf('<section id="settingsPanel"')));
+  assert.match(scene, /id="debitSessionImportPanel"/);
+  assert.match(scene, /id="advancedSettlementControls" hidden[\s\S]*id="copyHostSettlementLink"[\s\S]*id="confirmSettlement"/);
+  for (const id of ["debitBatchDates", "loadDebitBatchExisting", "debitBatchHostPanel", "importDebitSessions"]) {
+    assert.match(scene, new RegExp('id="' + id + '"'));
+    assert.equal(page.split('id="' + id + '"').length, 2);
+  }
+  assert.doesNotMatch(settings, /debitSessionImportPanel|openDebitBatch|staffPermissionsLink|backToStudio/);
+  assert.doesNotMatch(page, /staffPermissionsLink|backToStudio|studio-staff\.html|studio-detail\.html/);
+  assert.match(page, /byId\("openSettlement"\)\.hidden = false/);
+  assert.match(page, /byId\("advancedSettlementControls"\)\.hidden = !advancedSettlementEnabled/);
+  assert.match(page, /byId\("openSettlement"\)\.onclick = \(\) => openPanel\(byId\("settlementPanel"\), "場次管理"\)/);
+  assert.match(page, /openDebitBatch\(\);\s*showExistingSessionsForAssignment\(loadedSettlementSessions\)/);
+  assert.match(page, /id="copyMemberLink"/);
+  assert.match(page, /id="manualDebitPassword"/);
+  assert.match(page, /id="paymentAccountNumber"/);
+});
+
+test("scene shortcut is visible after authorized basic login and hides advanced operations unless enabled", async () => {
+  const page = read("pages/studio-stored-value.html");
+  const start = page.indexOf("  let advancedSettlementEnabled = false;");
+  const end = page.indexOf('  byId("staffLineLogin").onclick =', start);
+  assert.ok(start >= 0 && end > start);
+  const elements = new Map();
+  const byId = id => {
+    if (!elements.has(id)) elements.set(id, { hidden:true, textContent:"", value:"" });
+    return elements.get(id);
+  };
+  let advancedEnabled = false, denied = false;
+  const sandbox = {
+    byId, fillProgram() {}, updateDiscountPreview() {}, adminUrl: type => type,
+    request: async type => {
+      assert.equal(type, "program");
+      if (denied) throw new Error("formal_line_login_required");
+      return { program:{ pendingSettlementCount:2 }, advancedEnabled, testMode:false };
+    }
+  };
+  const activate = require("node:vm").runInNewContext(page.slice(start,end) + "\nloadProgram;", sandbox);
+  assert.equal(await activate(), true);
+  assert.equal(byId("openSettlement").hidden, false);
+  assert.equal(byId("openSettlement").textContent, "場次管理 ›");
+  assert.equal(byId("advancedSettlementControls").hidden, true);
+  advancedEnabled = true;
+  assert.equal(await activate(), true);
+  assert.equal(byId("openSettlement").textContent, "場次管理｜待核銷 2 ›");
+  assert.equal(byId("advancedSettlementControls").hidden, false);
+  denied = true;
+  assert.equal(await activate(), false);
+  assert.equal(byId("openSettlement").hidden, true);
+  assert.equal(byId("advancedSettlementControls").hidden, true);
+  assert.equal(byId("staffLineLogin").hidden, false);
+});

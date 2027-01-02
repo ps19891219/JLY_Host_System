@@ -92,7 +92,7 @@
       <button type="button" id="allTransactions"><span class="home-icon" aria-hidden="true">≡</span>交易紀錄</button>
     </div>
     <button type="button" class="home-row" data-jump="dailyDate">每日對帳 <span aria-hidden="true">›</span></button>
-    <button type="button" class="home-row" id="openSettlement" hidden>場次結算 <span aria-hidden="true">›</span></button>
+    <button type="button" class="home-row" id="openSettlement" hidden>場次管理 <span aria-hidden="true">›</span></button>
     <button type="button" class="home-row" id="inboxShortcut" hidden>通知｜未讀 <strong id="storedValueUnread">—</strong></button>
     <button type="button" class="home-row" data-jump="programName">設定 <span aria-hidden="true">›</span></button>
   </nav>
@@ -115,31 +115,7 @@
   </div><button type="button" class="gray" id="findAnotherMember">搜尋／更換會員</button></section>
   <section id="historyPanel" class="panel"></section>
   <section id="settlementPanel" class="panel">
-    <button type="button" class="gray" id="openDebitBatch">批次新增扣抵場次</button>
-    <button type="button" class="gray" id="copyHostSettlementLink">複製主持人結算連結</button>
-    <div>場次日期（可多選、可跨月）<textarea id="settlementDate" aria-label="選擇結算場次日期"></textarea></div>
-    <button type="button" class="gray" id="loadSettlementSessions">載入選取日期的場次</button>
-    <button type="button" class="gray" id="assignLoadedSessions" hidden>批次指派已載入的場次</button>
-    <label>選擇場次<select id="settlementSession"><option value="">請先載入場次</option></select></label>
-    <details class="panel">
-      <summary>設定人數與當班主持人</summary>
-      <label>場次總人數<input type="number" id="settlementHeadcount" min="1" max="100" step="1"></label>
-      <label>主持人姓名<input id="settlementHostName" maxlength="80"></label>
-      <button type="button" class="gray" id="findSettlementHost">查找主持人</button>
-      <label>選擇既有身分<select id="settlementHost"><option value="">請先查找</option></select></label>
-      <button type="button" id="saveSettlementConfig">儲存設定</button>
-    </details>
-    <div id="settlementSummary" role="status"></div>
-    <button type="button" id="returnSettlement" class="gray" hidden>退回主持人補正</button>
-    <button type="button" id="confirmSettlement" hidden>確認實收並結算</button>
-  </section>
-  <section id="settingsPanel" class="panel">
-  <details class="panel"><summary>員工手動扣抵</summary>
-    <label>新員工密碼<input id="manualDebitPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
-    <button id="enableManualDebit" type="button">開啟或更新密碼</button>
-    <button id="disableManualDebit" type="button" class="gray">關閉手動扣抵</button>
-  </details>
-  <details class="panel" id="debitSessionImportPanel"><summary>扣抵場次｜批次新增與指派</summary>
+  <details class="panel" id="debitSessionImportPanel"><summary>批次新增／查詢及修改場次</summary>
     <p>在行事曆選一天或多天。同一組劇本、人數和原價可套用到所有選取的日期與時段。</p>
     <div><textarea id="debitBatchDates" aria-label="選擇批次場次日期"></textarea></div>
     <div class="grid">
@@ -169,8 +145,33 @@
     <div id="debitSessionPreview" role="status"></div>
     <button type="button" id="importDebitSessions" hidden>建立勾選場次</button>
   </details>
+    <details class="panel" id="advancedSettlementControls" hidden>
+      <summary>主持人結算</summary>
+    <button type="button" class="gray" id="copyHostSettlementLink">複製主持人結算連結</button>
+    <div>場次日期（可多選、可跨月）<textarea id="settlementDate" aria-label="選擇結算場次日期"></textarea></div>
+    <button type="button" class="gray" id="loadSettlementSessions">載入選取日期的場次</button>
+    <button type="button" class="gray" id="assignLoadedSessions" hidden>批次指派已載入的場次</button>
+    <label>選擇場次<select id="settlementSession"><option value="">請先載入場次</option></select></label>
+    <details class="panel">
+      <summary>設定人數與當班主持人</summary>
+      <label>場次總人數<input type="number" id="settlementHeadcount" min="1" max="100" step="1"></label>
+      <label>主持人姓名<input id="settlementHostName" maxlength="80"></label>
+      <button type="button" class="gray" id="findSettlementHost">查找主持人</button>
+      <label>選擇既有身分<select id="settlementHost"><option value="">請先查找</option></select></label>
+      <button type="button" id="saveSettlementConfig">儲存設定</button>
+    </details>
+    <div id="settlementSummary" role="status"></div>
+    <button type="button" id="returnSettlement" class="gray" hidden>退回主持人補正</button>
+    <button type="button" id="confirmSettlement" hidden>確認實收並結算</button>
+    </details>
+  </section>
+  <section id="settingsPanel" class="panel">
+  <details class="panel"><summary>員工手動扣抵</summary>
+    <label>新員工密碼<input id="manualDebitPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
+    <button id="enableManualDebit" type="button">開啟或更新密碼</button>
+    <button id="disableManualDebit" type="button" class="gray">關閉手動扣抵</button>
+  </details>
   <button type="button" class="gray" id="copyMemberLink">複製玩家會員卡連結</button>
-  <a id="staffPermissionsLink" hidden class="gray">前往工作室員工與權限管理</a>
   <section id="testControls" class="panel" hidden>
     <strong>測試模式｜使用假餘額</strong>
     <button id="resetTestLedger" class="danger">清除全部測試資料</button>
@@ -198,7 +199,6 @@
   <section class="panel"><h2>消費退款</h2><div class="grid"><input id="reverseCardId" placeholder="卡片 ID"><input id="transactionId" type="hidden"><input id="reverseAmount" type="number" min="1" step="1" placeholder="退款金額（留空退剩餘全額）"><input id="reverseReason" placeholder="退款原因（選填）"></div><p id="refundSelection"></p><p id="refundPreview" class="muted" role="status"></p><button id="backToRefundList" type="button" class="gray">選擇其他扣款</button><button id="reverse" disabled>確認退回會員卡</button></section>
   <details class="panel"><summary>進階：儲值款退現</summary><div class="grid"><input id="refundCardId" placeholder="Card ID"><input id="topupTransactionId" placeholder="原續儲 Operation ID"><input id="refundReason" placeholder="退款原因"></div><button id="refundTopup" class="danger">建立退款扣項</button></details>
   <section class="panel"><h2>每日對帳</h2><input id="dailyDate" type="date"><button id="loadDaily" class="gray">查詢</button><div id="daily" class="summary"></div></section>
-  <button id="backToStudio" hidden class="gray">返回工作室</button>
   <section id="storedValueInbox" class="panel" hidden>
     <div id="storedValueNotificationList" role="status"></div>
   </section>
@@ -272,8 +272,7 @@
     }
   }
   byId("findAnotherMember").onclick = () => byId("refreshCards").click();
-  byId("staffPermissionsLink").href = "studio-staff.html?" + new URLSearchParams({ studio: studioId });
-  byId("settingsPanel").append(byId("installCardApp"), byId("backToStudio"));
+  byId("settingsPanel").append(byId("installCardApp"));
   const adminUrl=(type,extra={})=>"/api/stored-value-admin?"+new URLSearchParams({studio:studioId,type,...extra}).toString();
   async function request(url,options){const response=await fetch(url,{cache:"no-store",...options}),data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"stored_value_admin_failed");return data}
   const refreshAfterAction = {
@@ -319,12 +318,20 @@
   }
   const button=(label,handler,kind="")=>{const value=document.createElement("button");value.textContent=label;if(kind)value.className=kind;value.onclick=handler;return value};
   function fillProgram(program){currentProgram=program;const value=program||{name:"",memberNumberPrefix:"",purchasePrice:"",initialCredit:"",discountBasisPoints:""};byId("programName").value=value.name||"";byId("programPrefix").value=value.memberNumberPrefix||"";byId("purchasePrice").value=value.purchasePrice??"";byId("initialCredit").value=value.initialCredit??"";byId("discountBasisPoints").value=value.discountBasisPoints??"";byId("discountRoundingPolicy").value=value.discountRoundingPolicy||"";byId("businessRulesStatus").value=value.businessRulesStatus||"pending_confirmation";byId("programStatus").value=value.status||"draft";byId("studioName").textContent=value.name||studioId}
+  let advancedSettlementEnabled = false;
+  function renderSettlementShortcut(count = 0) {
+    byId("openSettlement").textContent = advancedSettlementEnabled
+      ? `場次管理｜待核銷 ${count} ›` : "場次管理 ›";
+  }
   async function loadProgram() {
     const login = byId("staffLineLogin"), status = byId("staffLoginStatus");
     try {
       const data = await request(adminUrl("program"));
       fillProgram(data.program);
-      byId("openSettlement").textContent = `場次結算｜待核銷 ${data.program?.pendingSettlementCount ?? 0}`;
+      advancedSettlementEnabled = data.advancedEnabled === true;
+      renderSettlementShortcut(data.program?.pendingSettlementCount ?? 0);
+      byId("openSettlement").hidden = false;
+      byId("advancedSettlementControls").hidden = !advancedSettlementEnabled;
       byId("overviewMembers").textContent = Number(data.program?.issuedCardCount || 0).toLocaleString("zh-TW");
       byId("overviewBalance").textContent = Number.isSafeInteger(data.program?.totalBalance)
         ? "NT$ " + data.program.totalBalance.toLocaleString("zh-TW") : "—";
@@ -335,15 +342,15 @@
       byId("paymentVisible").value = payment.visible ? "yes" : "no";
       updateDiscountPreview();
       byId("testControls").hidden = data.testMode !== true;
-      for (const id of ["openSettlement", "staffPermissionsLink", "backToStudio"]) {
-        byId(id).hidden = data.advancedEnabled !== true;
-      }
       byId("inboxShortcut").hidden = data.staffNotificationsEnabled !== true;
       login.hidden = true;
       status.textContent = "";
       return true;
     } catch (error) {
       byId("testControls").hidden = true;
+      advancedSettlementEnabled = false;
+      byId("openSettlement").hidden = true;
+      byId("advancedSettlementControls").hidden = true;
       const denied = ["stored_value_permission_denied", "stored_value_test_access_denied"].includes(error.message);
       login.hidden = !denied && error.message !== "formal_line_login_required";
       login.textContent = denied ? "切換 LINE 帳號" : "使用 LINE 登入";
@@ -839,7 +846,7 @@
       out.textContent = "已複製主持人結算連結。";
     } catch { prompt("請複製主持人結算連結。", link.href); }
   };
-  byId("openSettlement").onclick = () => openPanel(byId("settlementPanel"), "場次結算");
+  byId("openSettlement").onclick = () => openPanel(byId("settlementPanel"), "場次管理");
   settlementDate.addEventListener("input", clearSettlementSessions);
   settlementSession.onchange = () => {
     const option = settlementSession.selectedOptions[0];
@@ -913,12 +920,11 @@
       finally { control.disabled = false; }
     };
   }
-  byId("openDebitBatch").onclick = () => {
-    openPanel(byId("settingsPanel"), "設定");
+  function openDebitBatch() {
     const panel = byId("debitSessionImportPanel");
     panel.open = true;
     panel.scrollIntoView({block:"nearest"});
-  };
+  }
   let importPreview = [];
   const dateInput = byId("debitBatchDates");
   window.JLYWorkScheduleDatePicker.mount(dateInput);
@@ -957,7 +963,7 @@
     if (importInFlight || !loadedSettlementSessions.length) return;
     if (importPreview.length && !assignExistingSessions &&
         !confirm("改為批次指派主持人？尚未建立的清單會清除。")) return;
-    byId("openDebitBatch").click();
+    openDebitBatch();
     showExistingSessionsForAssignment(loadedSettlementSessions);
   };
   byId("loadDebitBatchExisting").onclick = async () => {
@@ -1488,7 +1494,7 @@
     clearMemberSearch();
     findMember(nextMemberOperation);
   };
-  byId("refreshPending").onclick=()=>loadPending();byId("loadDaily").onclick=loadDaily;byId("backToStudio").onclick=()=>location.href="studio-detail.html?studio="+encodeURIComponent(studioId);
+  byId("refreshPending").onclick=()=>loadPending();byId("loadDaily").onclick=loadDaily;
   const inbox = byId("storedValueInbox");
   byId("inboxShortcut").onclick = () => {
     openPanel(inbox, "通知");
