@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const {
   linkPlayerProfile,
   createHandler
-} = require("../../api/line-login");
+} = require("../../server-handlers/line-login");
 
 function makeDb(options = {}) {
   const existing = options.existing || null;

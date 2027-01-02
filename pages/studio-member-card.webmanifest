@@ -1,0 +1,14 @@
+{
+  "id": "/apps/kaiwei-member-card",
+  "name": "凱崴私團會員卡",
+  "short_name": "凱崴會員卡",
+  "start_url": "/pages/studio-member-card.html?studio=kaiwei-private",
+  "scope": "/pages/studio-member-card.html",
+  "display": "standalone",
+  "background_color": "#f3f5f9",
+  "theme_color": "#283c5c",
+  "icons": [
+    {"src": "/assets/kaiwei-member-card-icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/assets/kaiwei-member-card-icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

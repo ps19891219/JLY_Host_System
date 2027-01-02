@@ -31,7 +31,7 @@ test("batch operation writes canonical car visibility to public", () => {
 });
 
 test("maintenance reset clears accounting-prefixed subcollections only on owned cars", () => {
-  const source = read("api/maintenance-reset-current-accounting.js");
+  const source = read("server-handlers/maintenance-reset-current-accounting.js");
 
   assert.match(source, /where\("ownerId", "==", id\)/);
   assert.match(source, /\^accounting\/i/);

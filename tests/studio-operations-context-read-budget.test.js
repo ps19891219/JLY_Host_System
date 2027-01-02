@@ -1,6 +1,6 @@
 "use strict";
 const fs=require("fs"),assert=require("assert");
-const src=fs.readFileSync("api/studio-operations-context.js","utf8");
+const src=fs.readFileSync("server-handlers/studio-operations-context.js","utf8");
 assert.match(src,/studioBookingInboxViews/);
 assert.match(src,/pendingActionStudioViews/);
 assert.match(src,/studioMemberships/);

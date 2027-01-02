@@ -141,7 +141,7 @@ test("待付待收處理中按正式 Settlement 狀態互斥分流",()=>{
 });
 
 test("LINE 人物 View 共用 Projection 並同步四格摘要",()=>{
-  const client=read("js/group-assistant.js"),api=read("api/group-assistant-context.js");
+  const client=read("js/group-assistant.js"),api=read("server-handlers/group-assistant-context.js");
   assert.match(api,/buildActivityAccountingViewModel/);
   assert.match(client,/personView\.totalExpense/);
   assert.match(client,/personView\.paidAmount/);

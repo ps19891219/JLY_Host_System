@@ -2,7 +2,7 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const vm=require("node:vm"),fs=require("node:fs");
-const {createHandler}=require("../../api/work-schedule-mine-identity");
+const {createHandler}=require("../../server-handlers/work-schedule-mine-identity");
 const {createMemberSession}=require("../../services/line/member-session");
 const {resolveCandidateIds}=require("../../services/work-schedule/staff-person-links");
 const source=fs.readFileSync("js/modules/work-schedule/work-schedule-date-search.js","utf8");

@@ -95,7 +95,7 @@ test("返回總覽會清除舊 target 且保持 current Person",()=>{
 });
 
 test("LINE 查看帳務讀 canonical Core 並只輸出目前 Person 範圍",()=>{
-  const api=read("api/group-assistant-context.js"),action=read("api/group-assistant-accounting-action.js"),client=read("js/group-assistant.js");
+  const api=read("server-handlers/group-assistant-context.js"),action=read("server-handlers/group-assistant-accounting-action.js"),client=read("js/group-assistant.js");
   assert.match(api,/accountingEntries/);assert.match(api,/accountingSettlements/);assert.match(api,/accountingPendingActions/);
   assert.match(api,/relatedEntries/);assert.match(api,/relatedTransfers/);assert.match(api,/relatedHistory/);assert.match(api,/relatedPending/);
   assert.match(client,/lineAccountingExperience/);assert.match(client,/逐筆帳目/);assert.match(client,/人物明細/);assert.match(client,/來源保留於正式逐筆帳目/);assert.match(api,/buildActivityAccountingViewModel/);
@@ -112,6 +112,6 @@ test("Studio V1 支付、修正、取消與退款維持獨立歷史",()=>{
 });
 
 test("本輪 UI 不建立 LINE 或 Person Ledger 副本",()=>{
-  const changed=["api/group-assistant-context.js","js/group-assistant.js","js/modules/accounting/accounting-controller.js"].map(read).join("\n");
+  const changed=["server-handlers/group-assistant-context.js","js/group-assistant.js","js/modules/accounting/accounting-controller.js"].map(read).join("\n");
   assert.doesNotMatch(changed,/lineLedger|personLedger|accountingLedgerCopy/);
 });

@@ -1,0 +1,14 @@
+{
+  "id": "/apps/kaiwei-staff",
+  "name": "凱崴私團店員後台",
+  "short_name": "凱崴店員",
+  "start_url": "/pages/studio-stored-value.html?studio=kaiwei-private",
+  "scope": "/pages/studio-stored-value.html",
+  "display": "standalone",
+  "background_color": "#f3f5f9",
+  "theme_color": "#283c5c",
+  "icons": [
+    {"src": "/assets/kaiwei-member-card-icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/assets/kaiwei-member-card-icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

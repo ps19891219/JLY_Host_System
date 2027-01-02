@@ -1,8 +1,8 @@
 const fs=require('fs');
-const api=fs.readFileSync('api/work-schedule-staff-context.js','utf8');
+const api=fs.readFileSync('server-handlers/work-schedule-staff-context.js','utf8');
 const staffContext=api;
 const personLinks=fs.readFileSync('services/work-schedule/staff-person-links.js','utf8');
-const confirmApi=fs.readFileSync('api/work-schedule-staff-confirmation.js','utf8');
+const confirmApi=fs.readFileSync('server-handlers/work-schedule-staff-confirmation.js','utf8');
 function ok(v,m){if(!v)throw new Error(m)}
 ok(!api.includes('where("studioName","==",studio).get()'),'staff context must not scan all studio memberships');
 ok(!api.includes('where("type","==","work-schedule-month").get()'),'staff context must not query all month view docs by type');

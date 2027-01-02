@@ -7,7 +7,7 @@ const {
   createHandler,
   secretsMatch
 } = require(
-  "../../api/setup-line-rich-menu"
+  "../../server-handlers/setup-line-rich-menu"
 );
 
 function createResponse() {

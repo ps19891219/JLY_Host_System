@@ -1,5 +1,5 @@
 const fs=require('fs'),assert=require('assert');
-const page=fs.readFileSync('pages/studio-matching-vote.html','utf8'),vote=fs.readFileSync('js/modules/work-schedule/studio-matching-vote.js','utf8'),api=fs.readFileSync('api/studio-matching-vote-context.js','utf8'),admin=fs.readFileSync('js/modules/work-schedule/studio-matching-workspace.js','utf8');
+const page=fs.readFileSync('pages/studio-matching-vote.html','utf8'),vote=fs.readFileSync('js/modules/work-schedule/studio-matching-vote.js','utf8'),api=fs.readFileSync('server-handlers/studio-matching-vote-context.js','utf8'),admin=fs.readFileSync('js/modules/work-schedule/studio-matching-workspace.js','utf8');
 assert(page.includes('尚未送出的人保持未回覆'));
 assert(api.includes('participantType:"studio_staff_response"'));
 assert(api.includes('status:"submitted"'));

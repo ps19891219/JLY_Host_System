@@ -32,7 +32,9 @@ function safePurpose(value) {
     "work_schedule_staff_entry",
     "studio_matching_vote",
     "car_repair_entry",
-    "play_history_view"
+    "play_history_view",
+    "stored_value_member_card",
+    "stored_value_staff"
   ].includes(purpose)
     ? purpose
     : "";
@@ -48,11 +50,21 @@ module.exports = async function handler(req, res) {
     return send(res, 500, { success: false, error: "line_login_environment_missing" });
   }
   const input = body(req);
+  const purpose = safePurpose(input.purpose);
   const state = createLoginState({
     playerProfileId: input.playerProfileId,
     identityId: input.identityId,
     returnPath: safeReturnPath(input.returnPath),
-    purpose: safePurpose(input.purpose)
+    purpose
   }, secret);
+  if (process.env.VERCEL_ENV === "preview" &&
+      ["stored_value_member_card", "stored_value_staff"].includes(purpose)) {
+    const redirectUri = String(process.env.LINE_REDIRECT_URI || "").trim();
+    if (process.env.STORED_VALUE_TEST_MODE !== "true" ||
+        !/^https:\/\/[a-z0-9-]+\.vercel\.app\/pages\/line-callback\.html$/.test(redirectUri)) {
+      return send(res, 503, { success: false, error: "stored_value_preview_login_not_configured" });
+    }
+    return send(res, 200, { success: true, state, redirectUri });
+  }
   return send(res, 200, { success: true, state });
 };

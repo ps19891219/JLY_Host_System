@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const {createHandler}=require("../../api/personal-calendar-feed");
+const {createHandler}=require("../../server-handlers/personal-calendar-feed");
 function response(){
  const headers={};
  return {statusCode:200,headers,body:"",setHeader(k,v){headers[k]=v},end(v=""){this.body=v;return this}};

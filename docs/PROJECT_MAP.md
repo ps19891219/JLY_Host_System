@@ -1,5 +1,73 @@
 # JLY Host System｜Project Map
 
+- 店員主動開卡可從姓名／指定編號查重並選用既有 Person；確定沒有同名資料時，可在開卡交易內建立新 Person。寫入前會再次查重，測試模式新 Person 也留在隔離帳本。
+
+- 玩家未綁卡時可選舊卡認領或購卡。認領保存玩家填寫姓名供店員與原會員核對，不憑姓名自動綁定。會員名、編號與餘額使用獨立欄位，原始卡圖仍待置入。
+
+- 首次購卡審核可明確選擇建立新 Person。交易內以既有 `players` 的 LINE 欄位與姓名做限量精確查重，同名須選定既有 Person 或由店家另行核對。新資料不附店員權限，測試模式的新增 Person 也只寫入測試子樹。
+
+- 會員卡玩家及店員使用各自的既有 LINE 登入用途，按已驗證的 LINE 身分查找既有 Person，不以瀏覽器暫存使用者綁定。首次玩家可持暫時身分申請，店員仍須既有正式身分與工作室權限。已驗證 Person 的購卡申請會沿用既有身分。
+
+- 會員卡站內通知與申請或交易同筆寫入受保護的 `storedValueNotificationOutbox`，玩家以 LINE 身分分流，工作室使用共同店員通知。未讀與待確認分開；目前尚未接手機推播。
+
+- 凱崴會員與店員頁由 `js/stored-value-install.js` 各自載入獨立的主畫面安裝 manifest，啟動網址保留工作室識別。玩家端與店員端安裝圖示共用凱崴彩虹卡面，Android 由各自的 manifest 載入 PNG，iOS 使用共用的 apple-touch-icon。此階段未加入交易快取或推播。
+
+- 店員首頁有六項手機快捷操作、待確認總數、待辦分頁和玩家連結複製。待確認總數只計入尚待處理的儲值會員卡申請。
+
+- 玩家申請進度從既有會員 API 按簽章 Session 的 LINE ID 和工作室查詢，購卡／續儲、認領、扣抵各取最近 20 筆；使用合成索引，不回傳聯絡資料或店員內部備註。
+
+- 店員頁在交易完成後只重新讀取該操作影響的預先整理區塊。收款設定只讀方案、拒絕申請只讀待辦、餘額變動才更新卡片和對帳。
+
+- 店員首頁由方案視圖讀會員總數及會員總餘額，由當日對帳視圖讀收款及扣款。交易於原子寫入內更新方案總餘額，既有未彙總方案保持未知，避免顯示不完整的數字。
+
+- 每日對帳依台北日期寫入既有每日視圖，區分首次購卡、續儲、消費、消費退款與補登。實際收款只加總首次購卡與續儲，舊視圖保留並提示分類不完整。
+
+- 店員從消費明細選擇退款時，管理 API 以固定文件查詢卡片、原扣款和退款累計，顯示剩餘可退及預計餘額；正式確認仍由交易重新檢查。
+
+- 店員會員搜尋使用管理視圖的姓名／編號片段索引，每次最多回傳 25 筆；合成索引需隨部署建立。玩家視圖不含管理搜尋片段。
+
+- 購卡申請沿用會員申請待辦；店員核對既有 Person 並確認收款後，同一筆交易完成選號、首次入帳、LINE 綁定及結案。舊會員資料申請保留原有審核流程。
+
+- 玩家續儲申請以 `kind: topup` 記錄於既有受保護的會員申請集合，沿用工作室待辦。確認收款時，同一筆交易依原申請金額入帳、更新餘額與結束待辦。
+
+- 店家收款資訊存於儲值方案，可保留銀行及帳號前導零；玩家方案視圖只回傳已勾選公開的收款資訊，購卡申請頁可複製銀行代碼及帳號。
+
+- 玩家扣抵申請保存消費項目、原價和伺服器計算的整數優惠價。店員核准使用申請中的原價及報價，再透過共用帳本命令核對當下餘額。
+
+- 店員直接扣款輸入原價後顯示方案折扣及整數實扣金額；伺服器提交時再次核對。折後有小數時保留人工確認尾數。
+
+- 凱崴私團新卡預設在開卡交易內從方案序號自動配六位數，手動指定及自動配號共用工作室編號索引。保留前導零及舊格式的查詢相容性。
+- 店員頁的新卡收款與開卡、舊卡補登與開卡使用同一筆交易更新卡片、編號、帳本及查詢視圖。入帳開卡需要開卡及金額調整權限，允許補登零餘額舊卡。
+
+- 儲值會員卡的消費退款沿用原有扣款交易和帳本類型，支援退回剩餘全額或指定部分金額。`storedValueReversals` 在同一筆 Firestore 交易中累計每筆原扣款的退款總額，舊全額退款標記仍代表已全退。
+
+- 儲值會員卡管理頁直達時若缺少正式 LINE Session，會顯示既有 LINE 登入入口，回跳原工作室的儲值管理頁；權限仍由管理 API 驗證。
+
+- 儲值會員卡測試模式需設定伺服器端 `STORED_VALUE_TESTER_LINE_USER_ID`。三個儲值 API 都會先比對既有簽章 Session 的 LINE 身分，並驗證有效的凱崴工作室成員身分及伺服器儲值卡授權。Vercel Preview 只有測試模式可以啟用；會員卡登入採該測試站已登記的同網域 LINE 回跳，原正式回跳設定保留。測試帳務及待辦寫入 `storedValueTestLedgers/kaiwei-private` 下的子集合。Rules 候選版拒絕瀏覽器讀寫整個測試子樹，正式發布前須驗證已部署的保護。
+- 凱崴測試模式的管理頁提供清除整個測試帳本。伺服器只接受固定測試根路徑及確認值；帳務交易和重置共用根文件協調，最多原子清除 400 筆，超過上限時拒絕。清除後須重新設定測試方案。
+
+- 儲值場次開放與關閉由指派主持人操作，玩家日期查詢以台灣當日場次文件為準。新場次扣抵申請保存付款分拆並在卡片保留可用餘額，主持人核對後由店家於同一 Firestore transaction 完成場次核銷、續儲及扣款。
+- 員工手動扣抵設定由 `services/stored-value/manual-debit.js` 管理。驗證資料存於受保護的方案子類文件，手動申請依日期、時間與名稱關聯已指派的場次。每日視圖將場次現金／轉帳去除已計入的續儲，會員現付為其中子項。
+
+## 2026/12/19 JLY Studio 儲值會員卡 V1（凱崴私團首租戶，本地可驗收）
+- 儲值卡管理首頁只呈現營運總覽、待審核／提醒筆數、會員搜尋與快捷入口。開卡、審核、交易、對帳及設定以對話視窗操作；先選會員才顯示該卡操作。匯款及方案設定集中在設定視窗，工作室員工與權限由既有員工專區管理。首頁等到送出搜尋才讀取會員名單。
+- 店家頁「場次管理」為唯一場次操作入口：批次新增、查詢、補價、改劇本、取消及指派主持人集中在同一對話視窗，基礎版也可使用；主持人結算仍依進階旗標開放。設定保留員工手動扣抵、玩家連結、方案與匯款資訊，不提供返回 JLY 工作室或前往工作室員工管理的入口。伺服器驗權及資料模型不變。
+- 凱崴會員首頁在完成認領後，以原始比例呈現 `assets/kaiwei-member-card.jpg`，實際姓名、編號與餘額在圖下獨立顯示。其他 Studio 共用流程不顯示凱崴卡圖。
+- 既有相容 Rules 允許瀏覽器寫入 `studioMemberships`，儲值管理 API 因此還須通過可信伺服器設定 `STORED_VALUE_STAFF_GRANTS`。設定格式為 JSON 陣列，每列明確列出 `studioId`、`personId`、`lineUserId`、`permissions`。API 以已驗簽的 LINE Session 與有效 Studio Membership 對應，權限取兩邊交集；缺少有效設定時拒絕管理請求。正式值只由部署環境管理，本地工作台使用合成的店員 Grant。
+- 儲值會員卡是 JLY 提供給既有 Studio 使用的共用能力，不是凱崴私團專屬核心，也不建立第二套 Studio／Person／LINE Identity。凱崴私團 `studioId=kaiwei-private` 是第一個方案設定與管理入口；每間工作室以自己的 `storedValuePrograms/{studioId}`、權限、永久會員編號、卡片、帳本及 Prepared View 隔離。
+- `services/stored-value/` 使用新台幣整數元；Person 終身卡唯一鍵、LINE Binding、會員編號、Operation、Transaction 及 Audit 文件鍵均納入 Studio scope。同一 Person 可在不同 Studio 各持有一張卡，但不得跨店讀取、扣款或共用餘額。永久會員編號前綴、首次購卡金額、首次入帳金額、折扣基點及尾數規則由各 Studio Program 設定，不寫死凱崴或九折。
+- 新增 Person 終身卡唯一鍵、系統永久會員編號索引、Firestore Transaction adapter、首次入帳／舊卡期初餘額／續儲／扣款／購買沖正／續儲退款及 Operation ID 冪等控制。方案開出第一張卡後鎖定金額、折扣與會員編號規則，避免既有帳務語意被事後改寫。
+- Card、Admin、Transaction、Daily Prepared View 與正式 Ledger 在同一交易 write-through。會員認領、找不到編號的新會員申請與扣款申請建立既有 `pendingActions` 及 `pendingActionStudioViews`；申請本身不建立正式 Person、卡片、儲值金或扣除餘額。
+- 店家核准認領時原子更新 LINE Binding、卡片、Card View、Admin View、申請、Pending Action 及 Audit；店家核准會員扣款時與直接扣款共用 `executeStoredValueDebitInTransaction()`，不建立第二套帳本。啟用時間異動另存 append-only Audit，不需 Cron 掃描。
+- `stored_value.*` 權限由該 Studio 的正式 `studioMemberships` 精準文件驗證；Owner／Manager 取得完整細項權限，一般 Staff 只取得明確授權。每個 API 都從請求取得 Studio scope 後重新驗證會員身分與資料歸屬，不能靠網址或前端傳入 Person ID 取得跨店權限。功能旗標 `STORED_VALUE_ENABLED`、`STORED_VALUE_MUTATIONS_ENABLED` 預設關閉；第一階段 Server allowlist 預設只接受 `kaiwei-private`，未來須明確設定才可開放其他 Studio。
+- 本地 Emulator 固定使用 `demo-jly-stored-value`，直接驗證 Repository 根目錄的 `firestore.rules`。2026/12/12 唯讀核對的 Production Rules 為全域 `allow read, write: if true`；本輪新增的相容遷移候選會明確拒絕瀏覽器讀寫所有 `storedValue*` 帳務集合，同時暫時保留既有非儲值功能的正式行為，金額操作只能經 Admin SDK Server API。Rules 尚未部署；JLY 全站 deny-by-default 仍是另案安全遷移，不能以本候選宣稱完成。
+- `server-handlers/stored-value-member.js`、`server-handlers/stored-value-admin.js` 與 `server-handlers/stored-value-admin-action.js` 已接既有簽章 LINE Session；會員入口採 `/pages/studio-member-card.html?studio=<studioId>` 的工作室共用網址，伺服器只接受已啟用的該 Studio Program。`services/stored-value/debit-sessions.js` 將店家用排班表共用多日期選擇器批次建立的扣抵場次（含每場總人數）依 Studio 與日期存至受保護的 `storedValuePrograms` 文件。玩家按日期讀取場次並送出場次 ID，伺服器核對原價並把開場時間寫入 `storedValueDebitRequests.sessionStartsAt`。找不到已匯入場次時，可手動填寫場次與價格後交店家審核；舊申請可無開場時間欄位。會員只讀自己的 Prepared View；管理名單採 25 筆分頁、待辦讀 Studio View、每日對帳精準讀日期 View。所有管理與金額命令重新驗證正式 Studio Membership。
+- `pages/studio-stored-value.html?studio=<studioId>` 是既有 Studio 後台內的管理能力，涵蓋方案設定、開卡、收款入帳、續儲、舊卡補登、認領／扣款審核、直接扣款、退款／沖正、啟用時間與每日對帳。凱崴私團入口已連入此共用頁面；會員頁使用由原圖 `assets/kaiwei-member-card.jpg` 校正透視所得的卡面 `assets/kaiwei-card-straight.jpg`，會員資訊顯示在卡面下方。
+- 場次結算沿用受保護的 `storedValuePrograms`，透過日期與主持人索引精準讀取。批次建立可選擇主持人，也可對既有場次批次指派；指派與主持人日期索引原子寫入。扣抵申請與場次請求索引原子寫入。店家可從場次結算複製 `pages/studio-stored-value-host.html?studio=<studioId>` 的主持人專用連結。既有 LINE／Person 識別主持人，只開放其被指派的場次；主持人確認現金或轉帳後送出，店家逐筆核准會員扣款並確認結算。場次實收報告與儲值入帳分開保存。
+- 會員卡正式上線驗收與版本接續見 `docs/KAIWEI_STORED_VALUE_HANDOFF.md`。扣款和退款帳本及其交易視圖保存 `sessionId`（有既有場次時）與 `sessionStartsAt`，各自的 `createdAt` 仍是實際交易時間。正式基礎版保留跨日批次建立、待定價、批次補價、單場換劇本、取消及主持人指派。場次保存結束時間時，匯入會檢查同批與跨日重疊，由店家確認後才建立。預設關閉主持人結算，待 `STORED_VALUE_ADVANCED_ENABLED=true` 始開放；店家站內通知需指定 `STORED_VALUE_STAFF_NOTIFICATION_LINE_USER_ID` 且與有效授權身分一致。
+- Vercel Hobby 新限制為每次部署最多 12 個 Functions；原本 30 個 `/api/*.js` handler 已原檔移入 `server-handlers/`，由單一 `api/index.js` 及 `vercel.json` rewrite 保留全部既有 `/api/<name>` 公開路徑。沒有刪除 LINE、排班、日曆、MyCar 或 Accounting API；Router contract 逐一核對所有 handler 都已登錄，避免為會員卡升級付費方案。
+- 本地會員卡單元／契約測試 30/30、Firestore Emulator 帳本與 Rules 測試 16/16；完整 Repository 為 776 通過、7 項既有失敗，失敗仍是 MyCar／Work Schedule 舊契約。Emulator 已驗證 Server 原子交易、冪等、防負餘額、舊卡期初餘額、收款參考、停用／恢復／不可逆關閉、Prepared View write-through、跨店隔離，以及所有儲值集合的 Browser SDK 讀寫拒絕。測試模式會在三個 API 入口重新驗證正式 Person 與 Studio Owner，Manager／Staff 不能進入；LINE 換綁採新 LINE 提出申請、店家原子核准並使舊綁定失效，另有 Audit。尚待：正式 Rules 部署與部署後驗收、真實 LINE WebView／Safari 驗收、正式彩虹品牌素材及九折尾數等營業規則確認。未寫入 Production、正式功能旗標仍關閉。
+
 ## 2026/10/25 Work Schedule 無人班表、角色需求與缺額提示（本地施工）
 - 沿用 `workScheduleWorks.roles[]` 作為 Work／劇本的長期角色設定；Script Master 頁仍是接軌入口，沒有可沿用的正式人力欄位，本輪不建立第二套 Script Master。角色預設使用 `requiredStaffCount`，舊角色的 `requiredCount` 只作相容讀取。
 - `workShifts.requiredStaffCount` 是單場需求快照，可為 0 或 null；null 顯示「尚未設定需求」。實際缺額依 Prepared View row 的 assigned Person IDs 計算。
@@ -72,7 +140,7 @@
 - 既有三台修復已採 signed LINE member session 驗證，但瀏覽器未登入時原批次頁只有錯誤提示；新增顯式「先完成 JLY LINE 正式登入」按鈕，沿用已存在的 `js/line.js` → `/api/line-login-state` → LINE OAuth → `/pages/line-callback.html` → `/api/line-login`，登入完成按 signed state 返回原本含 Car IDs 的修復連結。
 - 專用 purpose `car_repair_entry` 僅允許恢復既有 LINE 正式連結 Profile，**不得建立第一筆臨時 LINE 身分**；不調整正式 server-side repair 權限門檻及 3 個固定 Car IDs。正常詳細頁不自動啟動 OAuth、沒有新增 Firestore Reads。
 - 手機內建瀏覽器與 Safari 的 JLY cookie 不共用，LINE App 已登入不代表 JLY 網頁取得 member session。若跨 App 授權返回失敗，以 Safari 完成正式登入再按既有修復按鈕。登入≠Prepared View 修復成功，必須按修復後讀回驗證。
-- 本次只修改 `api/line-login-state.js`、`api/line-login.js`、`pages/car-detail.html`、`js/modules/car/detail/car-detail-view-batch-repair.js` 和此 Project Map，另增 `tests/line/threecar-repair-login-entry.test.js`。
+- 本次只修改 `server-handlers/line-login-state.js`、`server-handlers/line-login.js`、`pages/car-detail.html`、`js/modules/car/detail/car-detail-view-batch-repair.js` 和此 Project Map，另增 `tests/line/threecar-repair-login-entry.test.js`。
 
 
 ## 2026/10/08 三台舊車 LINE 正式身分受控回補入口
@@ -355,7 +423,7 @@
 - Person Expense 顯示店家基本費／額外費分攤與每筆 Transaction Split 的來源；V3.11 已校正「已付」只採正式 Store／Transaction Payment 與 settled Settlement，Split 狀態本身不構成實際付款。人物第一層為 `總負擔／已付／待付／待收`，誰欠誰與 Settlement 維持第二層。
 - 總覽移除完整重複的「我欠誰／誰欠我」卡，只保留精簡 `我的帳務：待付／待收` 並導航 current Person；同時顯示店家付款、分帳、人物付款及待確認等可驗證完成狀態，不自行發明百分比權重。
 - Pending Navigation 延續 V2.93：待分帳定位逐筆帳目指定 Transaction、人物待付款／待確認定位指定 Person 與 source Settlement、店家待付款定位店家新增付款。沒有退回近似 scroll。
-- LINE `pages/group-assistant.html?tab=accounting` 由 `api/group-assistant-context.js` 取得 canonical scoped 資料後使用同一 View Model；個人頁同步顯示劇本費、額外支出來源、總支出／已付／待付與第二層 Pairwise。LINE 還款指令仍為 Future。
+- LINE `pages/group-assistant.html?tab=accounting` 由 `server-handlers/group-assistant-context.js` 取得 canonical scoped 資料後使用同一 View Model；個人頁同步顯示劇本費、額外支出來源、總支出／已付／待付與第二層 Pairwise。LINE 還款指令仍為 Future。
 - **INCOMPLETE**：reimbursement 正式持久化、完整三方直接轉付、accepted → later payment 與已連結 JLY Studio 的雙方 Settlement 尚未完成；本輪沒有在 View 假裝完成或擴大 Delegated Payment Core。
 - Runtime entry 更新：`pages/car-detail.html` 載入 `activity-accounting-view-model.js?v=1`、`accounting.css?v=16`、`accounting-controller.js?v=20`、`activity-fee-controller.js?v=9`；`pages/group-assistant.html` 載入 `group-assistant.js?v=11`。新增 `tests/accounting/activity-accounting-view-model.test.js`；完整測試為 `252 pass / 0 fail`，coverage 屬 Unit／Integration；Browser 驗收狀態必須依本輪實際本機驗收另行回報，不以 source assertion 冒充 E2E。
 
@@ -373,8 +441,8 @@
 - Car Detail 的正式 Activity Accounting View 改為手機優先的五個不重載分頁：`總覽／逐筆明細／人物明細／工作室帳務／歷史紀錄`。分頁只重新安排既有 Controller／Render 與 canonical 資料，不建立第二份 Transaction、Person Ledger 或 Derived Ledger；Tab 切換保留頁面位置，逐筆與歷史仍按需讀取。
 - 總覽只呈現正式 Activity expense Transaction 加總與「待處理」Action Index；Settlement、代付與退款不重複計入活動總額。`accountingPendingActions` 繼續只保存責任人與 source ID，`去分帳／去確認／去處理` 導向正式 Transaction 或 Person 處理區，不複製帳務內容。
 - 人物明細沿用 Pairwise View；只允許相同兩位 Person 雙向互抵，來源仍由 `sourceObligations / offsetObligations → transactionId` 回查 canonical Transaction。禁止跨第三 Person 最佳化的 V2.90 Core invariant 不變。
-- `pages/group-assistant.html?tab=accounting` 改為同語意的 LINE Accounting Web View：`總覽／逐筆明細／人物帳務／待處理／歷史`。`api/group-assistant-context.js` 直接讀同一台 Car 的 `accountingEntries`、`accountingSettlements`、`accountingPendingActions`，只輸出目前安全識別 Person 相關的 Transaction、Pair、Pending 與 History；未登入時只提供公開 Activity 摘要。
-- 新增 `api/group-assistant-accounting-action.js` 作為 LINE Person 的受限 Action Entry；正式成員只能申報自己的 Pairwise 應付款，只有正式收款 Person 可確認同一筆 `payment_claimed` Settlement。兩個入口都寫回同一 `accountingSettlements` 與 Pending Action，並使 `activityCurrent` summary cache 失效；未建立 LINE Ledger 或第二份付款狀態。
+- `pages/group-assistant.html?tab=accounting` 改為同語意的 LINE Accounting Web View：`總覽／逐筆明細／人物帳務／待處理／歷史`。`server-handlers/group-assistant-context.js` 直接讀同一台 Car 的 `accountingEntries`、`accountingSettlements`、`accountingPendingActions`，只輸出目前安全識別 Person 相關的 Transaction、Pair、Pending 與 History；未登入時只提供公開 Activity 摘要。
+- 新增 `server-handlers/group-assistant-accounting-action.js` 作為 LINE Person 的受限 Action Entry；正式成員只能申報自己的 Pairwise 應付款，只有正式收款 Person 可確認同一筆 `payment_claimed` Settlement。兩個入口都寫回同一 `accountingSettlements` 與 Pending Action，並使 `activityCurrent` summary cache 失效；未建立 LINE Ledger 或第二份付款狀態。
 - Studio V1 的未連結工作室付款改為「主揪確認支付即完成」，保存 `createdBy / paidBy` 與 `settlementAuthority=manager_confirmed_payment_v1`，不再建立多一步人工核銷。付款紀錄低頻選單新增修正（Audit before／after）、soft cancel（不再計入已付但不刪歷史）與獨立退款紀錄；玩家收款與工作室付款仍是兩條金流。
 - **BLOCKED / INCOMPLETE**：reimbursement 目前仍只有 Delegated Payment 的衍生能力，尚未具備可安全持久化並形成新人物債務的完整 Repository／Pending 生命周期；本輪沒有用 UI View 假裝完成「超過既有應付的額外代墊」。直接轉付的完整三方重導與 accepted → later payment UX 亦維持後續項目。
 - LINE 既有「小助手 記帳」Parser 保留；「還款」文字指令仍為 Future，本輪未新增。已連結 JLY Studio 的雙方 Settlement 仍是 Future，不因未連結 Studio V1 流程而宣告完成。
@@ -706,7 +774,7 @@ collection("players").get()
 - `accountingViews/activityCurrent` 定位為可重建 View／Cache；目前正式版本為 `schemaVersion=7`、`summaryVersion=2`，以最新 Transaction／Settlement `updatedAt` 組成 `summarySourceVersion`，來源變更才重建。
 - `accounting-repository.js` 由唯一正式 Transaction／Settlement 建立 View，`shared/accounting/pairwise-obligation.js` 保存一對一責任；UI 不建立第二份債務資料。
 - `accounting-controller.js` 與 `accounting-render.js` 分開呈現原始 `grossObligations` 與互抵後 `settlementTransfers`；「我欠誰／誰欠我」不是互抵後淨額，只有「互抵後總額」呈現同一對 Person 的淨結果。
-- `api/group-assistant-context.js` 僅接受 `summaryVersion >= 2` 的快取；`js/group-assistant.js` 顯示成員金額時優先讀取核銷後 `currentNetAmount`，LINE 車團帳務網頁／玩家查看因此讀取同一份新版全車淨額摘要。
+- `server-handlers/group-assistant-context.js` 僅接受 `summaryVersion >= 2` 的快取；`js/group-assistant.js` 顯示成員金額時優先讀取核銷後 `currentNetAmount`，LINE 車團帳務網頁／玩家查看因此讀取同一份新版全車淨額摘要。
 - 修正 `services/firebase/car-accounting-repository.js` 的多人付款正規化：正式 `payments[].personId` 不再被舊 `memberId` filter 誤刪。
 
 ### Accounting 前端正式模組分類
@@ -723,7 +791,7 @@ collection("players").get()
 - 啟用既有 `js/notification/` 預留模組：`notification-settings.js` 管理可擴充提醒設定與排程時間計算、`reminder.js` 負責 Car Detail 行前提醒 UI／Firestore 讀寫／預覽、`line-message.js` 負責 LINE 提醒文字預覽；`pages/car-detail.html` 已正式載入三支檔案。
 - Car Detail 的行前提醒設定保存於 `cars/{carId}/reminders/preTrip`；Reminder 文件只保存提醒設定與生命週期，不複製劇本名稱、日期、時間、地點等 Activity 正式資料，真正發送時重新讀取最新 Car。
 - LINE 群組小助手已恢復「⏰ 行前提醒」入口；`JLY 提醒` 由 `message-router.js` 路由為 `assistant_reminder_menu`，`event-router.js` 取得群組正式綁定 `carId` 後讀取同一份 Reminder，群組查詢只簡潔顯示 `🟢 已綁定` 或 `⚪ 已關閉`。
-- 新增 `services/firebase/reminder-repository.js`、`services/line/reminder-service.js`、`services/line/line-push.js`、`services/line/reminder-dispatch-service.js` 與 `api/run-reminders.js`；LINE Reply 與主動 Push 保持分離。
+- 新增 `services/firebase/reminder-repository.js`、`services/line/reminder-service.js`、`services/line/line-push.js`、`services/line/reminder-dispatch-service.js` 與 `server-handlers/run-reminders.js`；LINE Reply 與主動 Push 保持分離。
 - `POST /api/run-reminders` 以 `Authorization: Bearer <REMINDER_DISPATCH_SECRET>` 保護，只由排程器呼叫；V1 Scheduler Adapter 使用 cron-job.org，每 1 分鐘呼叫一次，排程器只負責喚醒 JLY，不保存車團或帳務資料。
 - Dispatcher 會先處理 Reminder 狀態通知，再找已到期 `preTrip`；到期後重新讀取最新 Car 與目前 active 的 `lineGroupBindings`，向正式綁定群組 Push 行前提醒。
 - Reminder 發送採 Firestore Transaction 先由 `scheduled → sending` 原子 Claim，成功後標記 `sent`／`sentAt`；人工連續執行已驗證第二次 `candidateCount=0`、`sentCount=0`，不會重複發送。
@@ -735,7 +803,7 @@ collection("players").get()
 
 - 現有 `pages/group-assistant.html?tab=accounting` 正式定位為 LINE 群組綁定車團的總帳入口，不另建重複頁面。
 - 新增 `services/accounting/activity-accounting-summary.js`，從唯一正式 Transaction 與 Settlement 建立總收入、總支出、成員實際付款／應負擔及一對一互抵後待結清摘要。
-- `api/group-assistant-context.js` 改讀 Accounting Core 摘要並以 `accountingViews/activityCurrent.summaryVersion` 快取；先比較帳目與核銷的最新更新版本，只有資料改變時才從正式帳目重建。
+- `server-handlers/group-assistant-context.js` 改讀 Accounting Core 摘要並以 `accountingViews/activityCurrent.summaryVersion` 快取；先比較帳目與核銷的最新更新版本，只有資料改變時才從正式帳目重建。
 - 總帳頁保留歷史實際付款金額，核銷只降低待結清金額；LINE 小助手既有「車團帳務／快速記帳」連結繼續進入同一頁面。
 
 ## V2.69 LINE 快速記帳結果回覆（2026-08-14）
@@ -755,7 +823,7 @@ collection("players").get()
 
 ## V2.66 玩家查看頁成員完整視圖（2026-08-14）
 
-- 新增 `api/car-view-context.js` 與 `services/car/car-view-access.js`，使用既有 30 天 LINE Member Session 比對車團 owner、`players` 與 `staffSlots` 的正式身份 ID。
+- 新增 `server-handlers/car-view-context.js` 與 `services/car/car-view-access.js`，使用既有 30 天 LINE Member Session 比對車團 owner、`players` 與 `staffSlots` 的正式身份 ID。
 - 正式車團成員可在 `pages/car-view.html` 查看完整車團、玩家、工作人員及座位資料；非成員只接收公開基本資訊，不回傳成員名單、座位或私人備註。
 - 玩家頁改由同網域 API 取得依權限裁切的資料；不需要每台車重新驗證，帳務、私人玩家資料及主揪管理操作仍不屬於玩家完整視圖。
 
@@ -1151,14 +1219,14 @@ js/line-callback.js
 Identity / Player Profile
 ```
 
-`api/line-login.js` 會在伺服器端向 LINE 交換授權碼、取得已驗證的 LINE Profile，並把 `lineUserId` 寫入目前的 JLY Member。連結時會確認 Member 存在、裝置身分相符，且同一 LINE 不得連結到另一位 Member。
+`server-handlers/line-login.js` 會在伺服器端向 LINE 交換授權碼、取得已驗證的 LINE Profile，並把 `lineUserId` 寫入目前的 JLY Member。連結時會確認 Member 存在、裝置身分相符，且同一 LINE 不得連結到另一位 Member。
 
 ### 6.2 LINE Messaging API Webhook
 
 ```text
 LINE Platform
     ↓ POST webhook
-api/line-webhook.js
+server-handlers/line-webhook.js
     ↓ 驗證 LINE_MESSAGING_CHANNEL_SECRET
 services/line/event-router.js
     ↓
@@ -1216,7 +1284,7 @@ Firestore
 - `assets/line/jly-assistant-rich-menu-v1.png`：2172 × 724 的三區選單圖片。
 - `assets/line/jly-assistant-rich-menu-v1.jpg`：實際上傳 LINE 的壓縮版本，必須維持在 1 MB 以下。
 - `scripts/setup-line-rich-menu.js`：建立、上傳並設為預設 Rich Menu 的設定程式。
-- `api/setup-line-rich-menu.js`：受管理密碼與啟用開關保護的 Vercel 套用端點。
+- `server-handlers/setup-line-rich-menu.js`：受管理密碼與啟用開關保護的 Vercel 套用端點。
 - `pages/setup-line-rich-menu.html`：手機可使用的一次性設定頁。
 - `services/line/message-router.js`：處理三個入口事件。
 - `tests/line/message-router.test.js`：入口路由測試。
@@ -1381,7 +1449,7 @@ LINE 已綁定群組
 - `services/line/line-push.js`
 - `services/line/message-router.js`
 - `services/line/event-router.js`
-- `api/run-reminders.js`
+- `server-handlers/run-reminders.js`
 - `pages/car-detail.html`
 
 Firestore：
@@ -1399,7 +1467,7 @@ cars/{carId}/reminders/preTrip
 
 Scheduler 安全規則：
 
-- `api/run-reminders.js` 只接受 POST。
+- `server-handlers/run-reminders.js` 只接受 POST。
 - Header 必須為 `Authorization: Bearer <REMINDER_DISPATCH_SECRET>`。
 - Secret 只存在 Vercel Environment Variables 與排程器安全設定，不放入原始碼、前端、Git 或 URL。
 - Scheduler Adapter 可替換；cron-job.org 不是 Reminder Core，也不是資料來源。
@@ -1618,8 +1686,8 @@ matching
 | System Admin／車團權限 | `js/core/identity.js`、`js/common/system-admin-switcher.js`、`js/modules/car/detail/core/permissions.js` |
 | 車團 Audit | `js/modules/car/detail/core/audit.js`、`js/editcar.js`、`cars/{carId}/auditLogs` |
 | LINE 登入 | `js/line.js`、`js/line-callback.js` |
-| LINE Bot | `api/line-webhook.js`、`services/line/` |
-| LINE 行前提醒 | `js/notification/`、`services/firebase/reminder-repository.js`、`services/line/reminder-*.js`、`services/line/line-push.js`、`api/run-reminders.js` |
+| LINE Bot | `server-handlers/line-webhook.js`、`services/line/` |
+| LINE 行前提醒 | `js/notification/`、`services/firebase/reminder-repository.js`、`services/line/reminder-*.js`、`services/line/line-push.js`、`server-handlers/run-reminders.js` |
 | Reminder Scheduler | cron-job.org → `POST /api/run-reminders`；Vercel `REMINDER_DISPATCH_SECRET` |
 | Firebase Admin | `services/firebase/admin.js` |
 
@@ -1672,7 +1740,7 @@ matching
 - 移除舊版文件中的重複段落。
 - 補入 LINE Webhook、Reply、Message Router 與 Group Binding 架構。
 - 補入 Firebase Admin 與伺服器環境變數。
-- 修正不存在的 `api/line-login.js` 描述。
+- 修正不存在的 `server-handlers/line-login.js` 描述。
 - 明確區分 Current、Transitional、Compatibility、Legacy Candidate 與 Backup。
 - 記錄玩家資料庫入口缺檔、空文件及未追蹤檔案。
 
@@ -2098,7 +2166,7 @@ matching
 ### V2.70｜2026-08-14
 
 - `pages/group-assistant.html?tab=accounting` 正式定位為綁定車團總帳入口；新增 Activity Accounting Summary，以唯一正式 Transaction／Settlement 聚合總帳與待結清摘要。
-- `api/group-assistant-context.js` 使用 `accountingViews/activityCurrent` 快取摘要並在來源版本變更時重建。
+- `server-handlers/group-assistant-context.js` 使用 `accountingViews/activityCurrent` 快取摘要並在來源版本變更時重建。
 
 ### V2.71｜2026-08-16
 
@@ -2137,3 +2205,4 @@ matching
 
 - 玩家報名頁「查看車友」正式接回 `car.players[]`；公開模式可直接查看，`approved_only` 僅核准玩家可查看。
 - 移除舊車友名單 placeholder，並補 `playerName` 顯示相容。
+- 本地操作驗收可用 `npm run stored-value:local`，開啟 `http://127.0.0.1:8280`。`scripts/stored-value-local.js` 以 Emulator 資料和模擬登入操作原會員及店家頁面。

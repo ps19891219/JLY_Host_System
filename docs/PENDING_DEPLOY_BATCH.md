@@ -14,7 +14,7 @@ Status: CODE READY, NOT YET PRODUCTION-VERIFIED
 
 Included behavior:
 - `pages/accounting-reset.html` provides the mobile reset confirmation UI.
-- Accounting-only reset reuses `api/maintenance-reset-current-accounting.js`; no 13th top-level Vercel Function.
+- Accounting-only reset reuses `server-handlers/maintenance-reset-current-accounting.js`; no 13th top-level Vercel Function.
 - Clears Accounting collections for owned cars only.
 - Does NOT intentionally modify Person, player, DM/staff, seats, LINE identity, cars, Calendar, or reminders in accounting-only mode.
 - Requires explicit `RESET_ACCOUNTING_ONLY` confirmation.
@@ -70,7 +70,7 @@ Status: CODE READY, NOT YET PRODUCTION-VERIFIED
 Architecture:
 - LINE group creator, car host/owner, pairing-code sender, and pairing confirmer are separate concepts.
 - Car-side authorization occurs when the short-lived pairing code is created.
-- `api/line-group-pairing-code.js` verifies member session + car-owner identity before issuing the code.
+- `server-handlers/line-group-pairing-code.js` verifies member session + car-owner identity before issuing the code.
 - Authorized pairing codes record authorization metadata.
 - Any participant in the target LINE group may paste a valid authorized pairing code. They do not need to be the car owner or group creator.
 - Confirmation is restricted to the same LINE user and same LINE group that initiated pairing.

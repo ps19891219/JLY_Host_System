@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const {
   allowsVerifiedFirstLink,
   allowsExistingIdentityRecovery
-} = require("../../api/line-login");
+} = require("../../server-handlers/line-login");
 
 test("Work Schedule staff entry may recover an existing LINE identity", () => {
   assert.equal(allowsExistingIdentityRecovery("work_schedule_staff_entry"), true);

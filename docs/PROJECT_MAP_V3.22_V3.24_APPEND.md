@@ -10,7 +10,7 @@
 
 ## V3.29 MyCar Delete Projection Cleanup（2026-09-02）
 
-- 永久刪除測試車時，不可只刪 `cars/{carId}` Core。`api/delete-test-car.js` 必須同步移除 owner 的 `myCarViews/{viewerId}.cars[]` 對應項目並重算 counts，避免正式車團已不存在但「我的車」仍保留可點擊幽靈卡。
+- 永久刪除測試車時，不可只刪 `cars/{carId}` Core。`server-handlers/delete-test-car.js` 必須同步移除 owner 的 `myCarViews/{viewerId}.cars[]` 對應項目並重算 counts，避免正式車團已不存在但「我的車」仍保留可點擊幽靈卡。
 - 新增 `services/car/mycar-view-cleanup.js` 作為 server-side MyCar Prepared View cleanup helper。永久刪除的最後一步以同一 Firestore batch 同時寫入更新後的 owner MyCar View 與刪除 Core car，確保 API 回覆成功時 owner 清單與 Core 不分離。
 - 為修復過去已產生的幽靈卡，新增 `js/data-view/mycar-view-existence-repair.js`。每個 MyCar View 僅在 `existenceRepairRevision < 1` 時做一次 Core existence 驗證，分批確認 View 中 carId 是否仍存在；不存在者從 Prepared View 移除、重算 counts，寫入 revision marker 後後續不重複掃描。
 - `pages/mycar.html` 在既有 `mycar.js?v=47` 後載入 `mycar-view-existence-repair.js?v=1`。正常 MyCar UI 仍以 `myCarViews` 為正式 Read Model，不回退成每次重新掃描 Cars；existence repair 是一次性 compatibility repair，不改變 View-first 架構。

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const api = fs.readFileSync(path.join(__dirname, "../../api/maintenance-reset-current-accounting.js"), "utf8");
+const api = fs.readFileSync(path.join(__dirname, "../../server-handlers/maintenance-reset-current-accounting.js"), "utf8");
 const page = fs.readFileSync(path.join(__dirname, "../../pages/accounting-reset.html"), "utf8");
 
 test("accounting-only mode is explicit, confirmed, and host-session scoped", () => {

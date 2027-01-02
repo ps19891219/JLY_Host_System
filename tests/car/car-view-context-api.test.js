@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createHandler } = require("../../api/car-view-context");
+const { createHandler } = require("../../server-handlers/car-view-context");
 
 function response() {
   return {
