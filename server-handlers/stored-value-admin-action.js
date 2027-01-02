@@ -1,7 +1,7 @@
 "use strict";
 
 const { getFirestore } = require("../services/firebase/admin");
-const { readCookie, verifyMemberSession } = require("../services/line/member-session");
+const { readStaffSession } = require("../services/stored-value/staff-session");
 const { createFirestoreAdapter, selectStoredValueLedger, resetStoredValueTestLedger } = require("../services/stored-value/firestore-adapter");
 const { resolveCanonicalPerson } = require("../services/play-history/access");
 const Flags = require("../services/stored-value/feature-flags");
@@ -42,10 +42,11 @@ module.exports = async function storedValueAdminAction(req, res) {
   try {
     if (req.method !== "POST") { res.setHeader("Allow", "POST"); return send(res, 405, { success: false, error: "method_not_allowed" }); }
     Flags.requireMutations();
-    const session = verifyMemberSession(readCookie(req), txt(process.env.LINE_CHANNEL_SECRET));
-    if (!session.valid || session.data.provisional || !txt(session.data.profileId)) return send(res, 401, { success: false, error: "formal_line_login_required" });
-    Flags.requireTesterSession(session.data);
     const body = req.body || {}, action = txt(body.action), required = permission[action], studioId = M.studioId(body.studioId);
+    const session = readStaffSession(req, studioId, txt(process.env.LINE_CHANNEL_SECRET));
+    if (!session.valid) return send(res, 401, { success: false, error: "formal_line_login_required" });
+    if (session.data.provisional || !txt(session.data.profileId)) return send(res, 403, { success: false, error: "stored_value_permission_denied" });
+    Flags.requireTesterSession(session.data, process.env, studioId);
     Flags.requireStudio(studioId);
     if (!required) return send(res, 400, { success: false, error: "stored_value_admin_action_invalid" });
     const db = getFirestore(), actor = Flags.requireTesterActor(await Access.authorize(db, studioId, session.data, required));

@@ -4,9 +4,10 @@ const { getFirestore } = require("../services/firebase/admin");
 const { createFirestoreAdapter, selectStoredValueLedger } = require("../services/stored-value/firestore-adapter");
 const DebitSessions = require("../services/stored-value/debit-sessions");
 const Notifications = require("../services/stored-value/notifications");
-const { readCookie, verifyMemberSession } = require("../services/line/member-session");
+const { readStaffSession } = require("../services/stored-value/staff-session");
 const Flags = require("../services/stored-value/feature-flags");
 const Access = require("../services/stored-value/access");
+const Live = require("../services/stored-value/live-updates");
 const Commands = require("../services/stored-value/commands");
 const M = require("../services/stored-value/model");
 
@@ -23,10 +24,11 @@ module.exports = async function storedValueAdmin(req, res) {
   try {
     if (req.method !== "GET") { res.setHeader("Allow", "GET"); return send(res, 405, { success: false, error: "method_not_allowed" }); }
     Flags.requireEnabled();
-    const session = verifyMemberSession(readCookie(req), txt(process.env.LINE_CHANNEL_SECRET));
-    if (!session.valid || session.data.provisional || !txt(session.data.profileId)) return send(res, 401, { success: false, error: "formal_line_login_required" });
-    Flags.requireTesterSession(session.data);
     const query = req.query || {}, studioId = M.studioId(query.studio || query.studioId), identityDb = getFirestore();
+    const session = readStaffSession(req, studioId, txt(process.env.LINE_CHANNEL_SECRET));
+    if (!session.valid) return send(res, 401, { success: false, error: "formal_line_login_required" });
+    if (session.data.provisional || !txt(session.data.profileId)) return send(res, 403, { success: false, error: "stored_value_permission_denied" });
+    Flags.requireTesterSession(session.data, process.env, studioId);
     Flags.requireStudio(studioId);
     const actor = Flags.requireTesterActor(await Access.authorize(identityDb, studioId, session.data, "stored_value.view"));
     const db = selectStoredValueLedger(identityDb, Flags.testMode());

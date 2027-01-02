@@ -34,6 +34,16 @@ function trustedPermissions(studioId, session, config = process.env.STORED_VALUE
   return new Set(matches[0].permissions.filter(permission => KNOWN.has(permission)));
 }
 
+async function authorizeVerifiedStaffLine(db, studioId, lineUserId) {
+  const grants = JSON.parse(process.env.STORED_VALUE_STAFF_GRANTS || "[]");
+  const matches = Array.isArray(grants) ? grants.filter(grant =>
+    grant?.studioId === studioId && grant.lineUserId === lineUserId) : [];
+  if (matches.length !== 1) M.fail("stored_value_permission_denied");
+  const session = { profileId: txt(matches[0].personId), lineUserId };
+  await authorize(db, studioId, session, "stored_value.view");
+  return session;
+}
+
 async function authorize(db, studioId, session, permission) {
   const scope = M.studioId(studioId), person = txt(session?.profileId);
   if (!KNOWN.has(permission)) M.fail("stored_value_permission_invalid");
@@ -46,4 +56,4 @@ async function authorize(db, studioId, session, permission) {
   return { studioId: scope, personId: person, active: true, roles: Array.isArray(member.roles) ? member.roles.map(txt).filter(Boolean) : [], permissions: [...permissions(member)].filter(value => trusted.has(value)), membershipId: snap.id };
 }
 
-module.exports = { KNOWN, membershipId, permissions, trustedPermissions, authorize };
+module.exports = { KNOWN, membershipId, permissions, trustedPermissions, authorize, authorizeVerifiedStaffLine };

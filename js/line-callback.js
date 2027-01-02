@@ -218,6 +218,13 @@ async function exchangeLineAuthorizationCode(
         ? data.error
         : "unknown_error";
 
+    if (errorCode === "stored_value_permission_denied" || errorCode === "stored_value_test_access_denied") {
+      throw new Error("LINE 身分已驗證，但此帳號尚未取得這個工作室的店家權限。請聯絡管理者核對授權。");
+    }
+    if (errorCode === "stored_value_staff_line_not_linked") {
+      throw new Error("LINE 身分已驗證，但這個 LINE 帳號尚未連結既有 JLY 個人資料。請先從原本使用 JLY 的瀏覽器進入「我的玩家資料」完成 LINE 綁定，再開啟店家或主持人連結。");
+    }
+
     throw new Error(
       "LINE Login 驗證失敗：" +
       errorCode
@@ -392,6 +399,12 @@ async function handleLineCallback() {
     // --------------------------------------------------------
     // 保存可信任 LINE Identity
     // --------------------------------------------------------
+
+    if (result.storedValueStaff === true) {
+      clearLineLoginTemporaryState();
+      location.replace(result.returnPath);
+      return;
+    }
 
     const lineIdentity =
       saveVerifiedLineIdentity(

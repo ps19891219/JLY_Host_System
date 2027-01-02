@@ -43,17 +43,17 @@ function verifyMemberSession(token, secretValue) {
   } catch (_error) { return { valid: false }; }
 }
 
-function readCookie(req) {
+function readCookie(req, cookieName = COOKIE_NAME) {
   const cookies = String(req && req.headers && req.headers.cookie || "").split(";");
   for (const item of cookies) {
     const [name, ...value] = item.trim().split("=");
-    if (name === COOKIE_NAME) return decodeURIComponent(value.join("="));
+    if (name === cookieName) return decodeURIComponent(value.join("="));
   }
   return "";
 }
 
-function cookieHeader(token) {
-  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+function cookieHeader(token, cookieName = COOKIE_NAME) {
+  return `${cookieName}=${encodeURIComponent(token)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
 }
 
 module.exports = { COOKIE_NAME, createMemberSession, verifyMemberSession, readCookie, cookieHeader };

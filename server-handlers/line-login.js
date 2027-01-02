@@ -210,6 +210,26 @@ function createHandler(dependencies = {}) {
     try {
       const accessToken = await exchange(code);
       const lineUser = await getProfile(accessToken);
+      if (stateResult.data.purpose === "stored_value_staff") {
+        const returnUrl = new URL(stateResult.data.returnPath, "https://jly.local");
+        if (returnUrl.origin === "https://jly.local" && returnUrl.pathname === "/pages/studio-stored-value.html") {
+          const Flags = require("../services/stored-value/feature-flags");
+          const Access = require("../services/stored-value/access");
+          const { issueStaffCookie } = require("../services/stored-value/staff-session");
+          Flags.requireEnabled();
+          const studioId = Flags.requireStudio(returnUrl.searchParams.get("studio"));
+          let session;
+          try {
+            session = await Access.authorizeVerifiedStaffLine((dependencies.getFirestore || getFirestore)(), studioId, lineUser.userId);
+            Flags.requireTesterSession(session, process.env, studioId);
+          } catch (error) {
+            if (!["stored_value_permission_denied", "stored_value_test_access_denied"].includes(error.code || error.message)) throw error;
+            session = { lineUserId: lineUser.userId, provisional: true };
+          }
+          res.setHeader("Set-Cookie", issueStaffCookie(session, studioId, dependencies.stateSecret || process.env.LINE_CHANNEL_SECRET));
+          return sendJson(res, 200, { success: true, returnPath: returnUrl.pathname + returnUrl.search, storedValueStaff: true });
+        }
+      }
       const allowFirstLink = allowsVerifiedFirstLink(stateResult.data.purpose);
       const recoverExisting = allowsExistingIdentityRecovery(stateResult.data.purpose);
       const storedValueEntry = ["stored_value_member_card", "stored_value_staff"].includes(stateResult.data.purpose);
@@ -237,9 +257,11 @@ function createHandler(dependencies = {}) {
       });
     } catch (error) {
       console.error("LINE member link failed.", error);
-      return sendJson(res, error.statusCode || 500, {
+      const needsStaffLink = stateResult.data.purpose === "stored_value_staff" &&
+        error.message === "first_link_requires_original_browser";
+      return sendJson(res, error.statusCode || (/stored_value_.*(?:denied|disabled)/.test(error.message) ? 403 : 500), {
         success: false,
-        error: error.message || "line_member_link_failed"
+        error: needsStaffLink ? "stored_value_staff_line_not_linked" : error.message || "line_member_link_failed"
       });
     }
   };

@@ -16,10 +16,11 @@ function requireTesterActor(actor, env = process.env) {
   }
   return actor;
 }
-function requireTesterSession(session, env = process.env) {
+function requireTesterSession(session, env = process.env, staffStudioId) {
   if (!testMode(env)) return;
   const allowedLineId = String(env.STORED_VALUE_TESTER_LINE_USER_ID || "").trim();
-  if (!allowedLineId || !session || session.provisional || session.lineUserId !== allowedLineId) {
+  const staffLineId = staffStudioId === DEFAULT_STUDIO_ID ? String(env.STORED_VALUE_TEST_STAFF_LINE_USER_ID || "").trim() : "";
+  if (!session?.lineUserId || session.provisional || ![allowedLineId, staffLineId].includes(session.lineUserId)) {
     throw Object.assign(new Error("stored_value_test_access_denied"), { code: "stored_value_test_access_denied" });
   }
 }

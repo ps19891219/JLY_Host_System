@@ -344,8 +344,11 @@
       return true;
     } catch (error) {
       byId("testControls").hidden = true;
-      login.hidden = error.message !== "formal_line_login_required";
-      status.textContent = login.hidden ? "無法開啟會員卡後台：" + error.message : "請用有工作室權限的 LINE 帳號登入。";
+      const denied = ["stored_value_permission_denied", "stored_value_test_access_denied"].includes(error.message);
+      login.hidden = !denied && error.message !== "formal_line_login_required";
+      login.textContent = denied ? "切換 LINE 帳號" : "使用 LINE 登入";
+      status.textContent = denied ? "LINE 登入成功。此帳號沒有這個工作室的店家權限。"
+        : login.hidden ? "無法開啟會員卡後台：" + error.message : "請使用你的 LINE 帳號登入。";
       return false;
     }
   }
